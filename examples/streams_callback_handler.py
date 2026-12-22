@@ -28,8 +28,8 @@ def audd_callback():
         print(f"radio={match.radio_id}  {match.song.artist} — {match.song.title}  "
               f"score={match.song.score}")
         for alt in match.alternatives:
-            # Alternatives may have a different artist/title than the top match
-            # (variant catalog releases, near-duplicates).
+            # Other candidates for the same play, sometimes with a different
+            # artist or title.
             print(f"  alt: {alt.artist} — {alt.title}  score={alt.score}")
     elif notif is not None:
         print(f"radio={notif.radio_id}  notification {notif.notification_code}: "
