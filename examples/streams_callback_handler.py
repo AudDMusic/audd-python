@@ -1,4 +1,5 @@
-"""A minimal Flask handler that parses AudD callbacks.
+"""A minimal Flask handler that parses AudD callbacks. It answers 200 OK in
+every case: a callback that gets another status is queued and sent again.
 
 Run: pip install flask
      AUDD_API_TOKEN=... python examples/streams_callback_handler.py
@@ -10,7 +11,7 @@ SDK doesn't ship a Flask dependency.
 TEMPLATE = '''\
 import os
 from flask import Flask, jsonify, request
-from audd import AudD
+from audd import AudD, AudDSerializationError
 
 app = Flask(__name__)
 audd = AudD(api_token=os.environ["AUDD_API_TOKEN"])  # used for derive_longpoll_category, etc.
@@ -18,7 +19,11 @@ audd = AudD(api_token=os.environ["AUDD_API_TOKEN"])  # used for derive_longpoll_
 
 @app.post("/audd-callback")
 def audd_callback():
-    match, notif = audd.streams.handle_callback(request)
+    try:
+        match, notif = audd.streams.handle_callback(request)
+    except AudDSerializationError as e:
+        print("not a callback:", e)
+        return jsonify(ok=True)
     if match is not None:
         print(f"radio={match.radio_id}  {match.song.artist} — {match.song.title}  "
               f"score={match.song.score}")

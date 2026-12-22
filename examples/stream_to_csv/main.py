@@ -57,21 +57,26 @@ def get_existing_callback_url(audd: AudD) -> str | None:
         raise
 
 
-def write_match_rows(match: StreamCallbackMatch, writer: Any, fh: Any) -> int:
-    """Append one CSV row per song in the match (top match + alternatives)."""
-    songs = [s for s in (match.song, *match.alternatives) if s is not None]
-    for song in songs:
-        writer.writerow([
-            utc_now_iso(),
-            match.radio_id if match.radio_id is not None else "",
-            song.score if song.score is not None else "",
-            song.artist or "",
-            song.title or "",
-            song.album or "",
-            song.song_link or "",
-        ])
+def write_match_row(match: StreamCallbackMatch, writer: Any, fh: Any) -> int:
+    """Append the match's row; return the number of rows written.
+
+    A match is one play of a song: one row, with the top match. Other candidates
+    for the same play are in `match.alternatives`.
+    """
+    song = match.song
+    if song is None:
+        return 0
+    writer.writerow([
+        utc_now_iso(),
+        match.radio_id if match.radio_id is not None else "",
+        song.score if song.score is not None else "",
+        song.artist or "",
+        song.title or "",
+        song.album or "",
+        song.song_link or "",
+    ])
     fh.flush()
-    return len(songs)
+    return 1
 
 
 def print_notifications(notifications: Any) -> None:
@@ -144,7 +149,7 @@ def main() -> None:
                 target=print_notifications, args=(poll.notifications,), daemon=True,
             ).start()
             for match in poll.matches:
-                rows_written += write_match_rows(match, writer, fh)
+                rows_written += write_match_row(match, writer, fh)
             # matches ends only when the subscription stops; an error that
             # ended it is waiting here.
             for err in poll.errors:

@@ -4,6 +4,7 @@ Each test name maps to a finding ID (C1, C2, C3, S1, S2, S5, S6, M2).
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import warnings
 from pathlib import Path
@@ -112,6 +113,79 @@ def test_c3_code_51_with_result_warns_and_returns() -> None:
     assert any(issubclass(w.category, DeprecationWarning) for w in caught), \
         "expected DeprecationWarning to fire"
     assert any("deprecated" in str(w.message) for w in caught)
+
+
+_WARNING_51 = {"error_code": 51, "error_message": "use another parameter"}
+
+
+@respx.mock
+@pytest.mark.parametrize("result", [{"timecode": "00:01", "artist": "X"}, None])
+def test_warning_51_next_to_a_result_points_at_the_callers_line(result: object) -> None:
+    """The API answers a deprecated parameter with ``status: success``, the normal
+    result (or none), and a ``warning``. Python shows a DeprecationWarning only
+    when it points into the caller's script, not into the SDK."""
+    respx.post("https://api.audd.io/").mock(
+        return_value=httpx.Response(
+            200, json={"status": "success", "result": result, "warning": _WARNING_51},
+        ),
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = AudD(api_token="t").recognize("https://example.mp3")
+    assert (got is None) == (result is None)
+    ours = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert [str(w.message) for w in ours] == ["use another parameter"]
+    assert ours[0].filename == __file__
+
+
+@respx.mock
+async def test_warning_51_points_at_the_callers_line_async() -> None:
+    respx.post("https://enterprise.audd.io/").mock(
+        return_value=httpx.Response(
+            200, json={"status": "success", "result": [], "warning": _WARNING_51},
+        ),
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        async with AsyncAudD(api_token="t") as audd:
+            assert await audd.recognize_enterprise("https://example.mp3", limit=1) == []
+    ours = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert [str(w.message) for w in ours] == ["use another parameter"]
+    assert ours[0].filename == __file__
+
+
+@respx.mock
+def test_warning_51_of_a_call_that_runs_as_a_task() -> None:
+    """A task is called by the event loop: the warning points past it, at the script."""
+    respx.post("https://api.audd.io/").mock(
+        return_value=httpx.Response(
+            200, json={"status": "success", "result": None, "warning": _WARNING_51},
+        ),
+    )
+
+    async def main() -> None:
+        async with AsyncAudD(api_token="t") as audd:
+            await asyncio.gather(audd.recognize("https://example.mp3"))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        asyncio.run(main())
+    ours = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert [(str(w.message), w.filename) for w in ours] == [("use another parameter", __file__)]
+
+
+@respx.mock
+@pytest.mark.parametrize("warning", [{"error_code": 52, "error_message": "x"}, "text", None])
+def test_other_warnings_are_not_a_deprecation(warning: object) -> None:
+    respx.post("https://api.audd.io/").mock(
+        return_value=httpx.Response(
+            200, json={"status": "success", "result": None, "warning": warning},
+        ),
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert AudD(api_token="t").recognize("https://example.mp3") is None
+    assert [w for w in caught if issubclass(w.category, DeprecationWarning)] == []
 
 
 @respx.mock

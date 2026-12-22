@@ -16,7 +16,7 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 pip install audd
 ```
 
-Get your API token at [dashboard.audd.io](https://dashboard.audd.io).
+Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
 
 Recognize from a URL:
 
@@ -219,7 +219,7 @@ audd = AudD(
 | `MUTATING` | `streams.set_callback_url`, `streams.add`, `streams.delete` | connection errors **before** the upload completes — never 5xx (the change may already have been applied) |
 | — | `custom_catalog.add` | never retried automatically — check the error before sending it again |
 
-`RECOGNITION` will not double-bill your account: once the upload has finished, a timeout or dropped connection while waiting for the result is surfaced rather than retried, because the server may already be processing the audio.
+A 5xx response arrives after the upload, so each retry of a recognition sends the audio again: with `max_retries=1`, every call is sent once. A timeout or a dropped connection after the upload isn't retried, because the server may already have the audio.
 
 **Custom HTTP client.** Inject your own `httpx.Client` (sync) or `httpx.AsyncClient` (async) to add proxies, mTLS, custom transports, or shared connection pools. The SDK adds its `User-Agent` if you don't set one. Standard endpoints use your client's own timeouts, so set `timeout=` on it (httpx defaults to 5s); the enterprise endpoint and longpoll always get the timeouts above.
 
@@ -242,23 +242,30 @@ for stream in audd.streams.list():
 Inside your callback receiver, hand the framework request to the SDK — it reads the body and parses it into a typed match or notification:
 
 ```python
-# Flask, FastAPI, Django, aiohttp — all supported via duck-typing.
-match, notif = audd.streams.handle_callback(request)
-if match is not None:
-    print(match.song.artist, "—", match.song.title, "score=", match.song.score)
-    for alt in match.alternatives:
-        # Alternatives may have a different artist/title than the top match
-        # (variant catalog releases, near-duplicates).
-        print("  alt:", alt.artist, "—", alt.title)
-elif notif is not None:
-    print("notification:", notif.notification_message)
+from audd import AudDSerializationError
+
+def on_callback(request):
+    """Call this from your route, then answer 200 OK in every case."""
+    try:
+        match, notif = audd.streams.handle_callback(request)
+    except AudDSerializationError as e:
+        print("not a callback:", e)
+        return
+    if match:
+        print(match.song.artist, "—", match.song.title)
+    else:
+        print("notification:", notif.notification_message)
 ```
+
+Answer `200 OK` to every POST on the callback path, and log a body you can't read: a callback that gets another status is [put in a queue and sent again](https://docs.audd.io/streams#using-callbacks).
+
+A match is one play of a song. `match.song` is the top match; `match.alternatives` can have other candidates for the same play, sometimes with a different artist or title.
 
 `handle_callback(request)` reads + parses; on `AsyncAudD` it awaits the body read. If you already have the bytes (queue consumer, replay tool), call `audd.streams.parse_callback(body)` instead — it accepts a `dict`, `bytes`, or `str`.
 
 #### Per-framework wiring
 
-The same `audd.streams.handle_callback(request)` call works in any Python web framework — register a POST route and pass the request object in.
+Register a POST route and pass the request object to `on_callback()` from above.
 
 `Flask`:
 
@@ -267,11 +274,9 @@ from flask import Flask, request
 
 app = Flask(__name__)
 
-@app.post("/audd/callback")
+@app.post("/audd-callback")
 def audd_callback():
-    match, notif = audd.streams.handle_callback(request)
-    if match:
-        print(match.song.artist, "—", match.song.title)
+    on_callback(request)
     return "", 200
 ```
 
@@ -285,25 +290,31 @@ from django.views.decorators.http import require_POST
 @csrf_exempt
 @require_POST
 def audd_callback(request):
-    match, notif = audd.streams.handle_callback(request)
-    if match:
-        print(match.song.artist, "—", match.song.title)
+    on_callback(request)
     return HttpResponse(status=200)
 ```
 
-`aiohttp` (uses `AsyncAudD`):
+`FastAPI` (uses `AsyncAudD`; `aiohttp` is the same with its own request and response):
 
 ```python
-from aiohttp import web
+from audd import AsyncAudD, AudDSerializationError
+from fastapi import FastAPI, Request
 
-async def audd_callback(request: web.Request) -> web.Response:
-    match, notif = await audd.streams.handle_callback(request)
+app = FastAPI()
+audd = AsyncAudD()
+
+@app.post("/audd-callback")
+async def audd_callback(request: Request):
+    try:
+        match, notif = await audd.streams.handle_callback(request)
+    except AudDSerializationError as e:
+        print("not a callback:", e)
+        return {"ok": True}
     if match:
         print(match.song.artist, "—", match.song.title)
-    return web.Response(status=200)
-
-app = web.Application()
-app.router.add_post("/audd/callback", audd_callback)
+    else:
+        print("notification:", notif.notification_message)
+    return {"ok": True}
 ```
 
 For frameworks that hand you only the raw body bytes (Sanic, Starlette without `Request`, queue consumers, replay tools), call `audd.streams.parse_callback(body_bytes)` directly.

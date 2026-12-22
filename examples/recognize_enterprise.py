@@ -18,7 +18,8 @@ def main() -> None:
     audd = AudD(api_token=token)
     matches = audd.recognize_enterprise(sys.argv[1], limit=5, accurate_offsets=True)
     for m in matches:
-        print(f"{m.timecode}  {m.artist} — {m.title}  (score {m.score})")
+        # start_seconds: where the song starts in the file, in seconds
+        print(f"{m.start_seconds}  {m.artist} — {m.title}")
 
 
 if __name__ == "__main__":

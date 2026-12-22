@@ -17,27 +17,37 @@ from pydantic import (
     model_validator,
 )
 
-# Streaming providers reachable via the lis.tn `?<provider>` redirect helper.
-_STREAMING_PROVIDERS: tuple[str, ...] = (
-    "spotify", "apple_music", "deezer", "napster", "youtube",
-)
 StreamingProvider = Literal["spotify", "apple_music", "deezer", "napster", "youtube"]
 
+# What to add to a lis.tn link to be redirected to the provider. Napster has
+# shut down: "napster" is still accepted, and has no URL.
+_LIS_TN_KEYS: dict[str, str] = {
+    "spotify": "spotify", "apple_music": "apple", "deezer": "deezer", "youtube": "youtube",
+}
 
-def _lis_tn_streaming_url(song_link: str | None, provider: str) -> str | None:
-    """Return ``f"{song_link}?{provider}"`` only when ``song_link`` is a lis.tn URL.
+
+def _check_provider(provider: str) -> None:
+    if provider not in get_args(StreamingProvider):
+        raise ValueError(
+            f"Unknown streaming provider: {provider!r}. Valid: {', '.join(_LIS_TN_KEYS)}",
+        )
+
+
+def _lis_tn_url(song_link: str | None, key: str | None) -> str | None:
+    """Return ``f"{song_link}?{key}"`` only when ``song_link`` is a lis.tn URL.
 
     Returns None for non-lis.tn (e.g., YouTube song_links) and when no
-    song_link is present. lis.tn supports redirect query params for each
-    provider.
+    song_link or no key is present.
     """
+    if key is None:
+        return None
     if not song_link:
         return None
     parsed = urlparse(song_link)
     if parsed.hostname != "lis.tn":
         return None
     sep = "&" if parsed.query else "?"
-    return f"{song_link}{sep}{provider}"
+    return f"{song_link}{sep}{key}"
 
 
 # Strings a wrong-typed bool field accepts, both ways (case-insensitive,
@@ -280,6 +290,8 @@ class DeezerMetadata(_Forward):
 
 
 class NapsterMetadata(_Forward):
+    """Deprecated: Napster has shut down, and the API no longer returns its data."""
+
     id: str | None = None
     name: str | None = None
     isrc: str | None = None
@@ -309,6 +321,7 @@ class RecognitionResult(_Forward):
     spotify: SpotifyMetadata | None = None
     deezer: DeezerMetadata | None = None
     napster: NapsterMetadata | None = None
+    """Deprecated: Napster has shut down, and the API no longer returns its data."""
     musicbrainz: list[MusicBrainzEntry] | None = None
 
     @field_validator("musicbrainz", mode="before")
@@ -355,7 +368,7 @@ class RecognitionResult(_Forward):
         Appends `?thumb` (or `&thumb` if the link already has a query) — only for
         hosts where AudD's image endpoint exists. YouTube and other hosts return None.
         """
-        return _lis_tn_streaming_url(self.song_link, "thumb")
+        return _lis_tn_url(self.song_link, "thumb")
 
     def streaming_url(self, provider: StreamingProvider) -> str | None:
         """Direct or redirect URL for a streaming provider, with smart fallback.
@@ -364,26 +377,23 @@ class RecognitionResult(_Forward):
 
         1. **Direct URL from the metadata block** when the user requested that
            provider via ``return=`` (e.g. ``apple_music.url``,
-           ``spotify.external_urls["spotify"]``, ``deezer.link``,
-           ``napster.href``). Direct = no redirect, faster for clients.
-        2. **lis.tn redirect** ``f"{song_link}?{provider}"`` when ``song_link``
-           is a lis.tn URL. Works regardless of whether ``return=`` was set.
+           ``spotify.external_urls["spotify"]``, ``deezer.link``).
+           Direct = no redirect, faster for clients.
+        2. **lis.tn redirect**, such as ``f"{song_link}?spotify"``, when
+           ``song_link`` is a lis.tn URL. Works regardless of whether
+           ``return=`` was set.
         3. ``None`` when neither path resolves (e.g., YouTube ``song_link`` and
            the user didn't request the provider's metadata).
 
         Valid providers: ``"spotify"``, ``"apple_music"``, ``"deezer"``,
-        ``"napster"``, ``"youtube"``. (``"youtube"`` has no metadata-block
-        fallback — only the lis.tn redirect path.)
+        ``"youtube"``. (``"youtube"`` has no metadata-block fallback — only the
+        lis.tn redirect path. ``"napster"`` has no URL any more.)
         """
-        if provider not in _STREAMING_PROVIDERS:
-            raise ValueError(
-                f"Unknown streaming provider: {provider!r}. "
-                f"Valid: {', '.join(_STREAMING_PROVIDERS)}",
-            )
+        _check_provider(provider)
         direct = self._direct_streaming_url(provider)
         if direct is not None:
             return direct
-        return _lis_tn_streaming_url(self.song_link, provider)
+        return _lis_tn_url(self.song_link, _LIS_TN_KEYS.get(provider))
 
     def _direct_streaming_url(self, provider: str) -> str | None:
         """Pull a direct URL out of the corresponding metadata block, if present."""
@@ -405,11 +415,6 @@ class RecognitionResult(_Forward):
             link = getattr(self.deezer, "link", None)
             if isinstance(link, str) and link:
                 return link
-        elif provider == "napster" and self.napster is not None:
-            extra = getattr(self.napster, "model_extra", None) or {}
-            href = extra.get("href")
-            if isinstance(href, str) and href:
-                return href
         # youtube has no metadata block; lis.tn redirect is the only path.
         return None
 
@@ -421,7 +426,7 @@ class RecognitionResult(_Forward):
         URL. Empty dict if neither path resolves for any provider.
         """
         out: dict[str, str] = {}
-        for p in _STREAMING_PROVIDERS:
+        for p in _LIS_TN_KEYS:
             url = self.streaming_url(p)  # type: ignore[arg-type]
             if url is not None:
                 out[p] = url
@@ -529,24 +534,18 @@ class EnterpriseMatch(_Forward):
     @property
     def thumbnail_url(self) -> str | None:
         """Cover-art URL for lis.tn-hosted song_links, else None."""
-        return _lis_tn_streaming_url(self.song_link, "thumb")
+        return _lis_tn_url(self.song_link, "thumb")
 
     def streaming_url(self, provider: StreamingProvider) -> str | None:
         """Redirect URL for a streaming provider — see RecognitionResult.streaming_url."""
-        if provider not in _STREAMING_PROVIDERS:
-            raise ValueError(
-                f"Unknown streaming provider: {provider!r}. "
-                f"Valid: {', '.join(_STREAMING_PROVIDERS)}",
-            )
-        return _lis_tn_streaming_url(self.song_link, provider)
+        _check_provider(provider)
+        return _lis_tn_url(self.song_link, _LIS_TN_KEYS.get(provider))
 
     def streaming_urls(self) -> dict[str, str]:
-        """All five providers' redirect URLs — see RecognitionResult.streaming_urls."""
-        if not self.song_link or urlparse(self.song_link).hostname != "lis.tn":
-            return {}
+        """All providers' redirect URLs — see RecognitionResult.streaming_urls."""
         out: dict[str, str] = {}
-        for p in _STREAMING_PROVIDERS:
-            url = _lis_tn_streaming_url(self.song_link, p)
+        for p, key in _LIS_TN_KEYS.items():
+            url = _lis_tn_url(self.song_link, key)
             if url is not None:
                 out[p] = url
         return out
@@ -577,6 +576,9 @@ class StreamCallbackSong(_Forward):
     (variant releases, different masters, regional editions).
     """
 
+    audio_id: int | None = None
+    """Set only on matches from your custom catalog: the ``audio_id`` you
+    passed to ``custom_catalog.add``. ``None`` for public matches."""
     artist: str | None = None
     title: str | None = None
     score: int | None = None
@@ -590,6 +592,7 @@ class StreamCallbackSong(_Forward):
     spotify: SpotifyMetadata | None = None
     deezer: DeezerMetadata | None = None
     napster: NapsterMetadata | None = None
+    """Deprecated: Napster has shut down, and the API no longer returns its data."""
     musicbrainz: list[MusicBrainzEntry] | None = None
 
     @field_validator("musicbrainz", mode="before")
@@ -601,11 +604,11 @@ class StreamCallbackSong(_Forward):
 
 
 class StreamCallbackMatch(_Forward):
-    """One recognition event from a stream callback or longpoll.
+    """One recognition event from a stream callback or longpoll: one play of a song.
 
-    The top match is always available as ``song``. Rare extra candidates —
-    which **may have a different artist or title** from the top match (variant
-    catalog releases, near-duplicates) — live in ``alternatives``.
+    The top match is always available as ``song``. Rare extra candidates for
+    the same play — which **may have a different artist or title** from the top
+    match (variant catalog releases, near-duplicates) — live in ``alternatives``.
 
     The full unparsed callback body is available as ``raw_response`` for
     debugging or forwarding; unknown top-level keys round-trip through

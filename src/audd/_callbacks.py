@@ -7,7 +7,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from audd.errors import AudDInvalidRequestError, AudDSerializationError
-from audd.models import StreamCallbackMatch, StreamCallbackNotification, StreamCallbackSong
+from audd.models import (
+    StreamCallbackMatch,
+    StreamCallbackNotification,
+    StreamCallbackSong,
+    _coerce_int,
+)
 
 
 class DuplicateReturnParameterError(AudDInvalidRequestError):
@@ -57,17 +62,16 @@ def parse_callback(
     """
     payload = _coerce_to_dict(body)
 
-    if "notification" in payload:
+    notification = payload.get("notification")
+    if isinstance(notification, dict):
         try:
-            notif = StreamCallbackNotification.model_validate(payload["notification"])
+            notif = StreamCallbackNotification.model_validate(notification)
         except Exception as exc:  # pydantic.ValidationError, etc.
             raise AudDSerializationError(
                 f"callback notification: {exc}",
                 raw_text=_repr_body(body),
             ) from exc
-        time_val = payload.get("time")
-        if isinstance(time_val, int):
-            notif.time = time_val
+        notif.time = _coerce_int(payload.get("time"))
         notif.raw_response = payload
         return None, notif
 
@@ -87,7 +91,7 @@ def _coerce_to_dict(body: dict[str, Any] | bytes | str) -> dict[str, Any]:
     raw_text = body.decode("utf-8", errors="replace") if isinstance(body, bytes) else body
     try:
         parsed = _json.loads(raw_text)
-    except _json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # also a number that is too long, or nesting
         raise AudDSerializationError(
             f"callback body is not valid JSON: {exc}",
             raw_text=raw_text,
@@ -111,13 +115,16 @@ def _parse_match(
             raw_text=_repr_body(original_body),
         )
     results_raw = inner.get("results")
-    if not isinstance(results_raw, list) or not results_raw:
+    if not isinstance(results_raw, list):
+        results_raw = []
+    candidates = [s for s in results_raw if isinstance(s, dict)]
+    if not candidates:
         raise AudDSerializationError(
             "callback result.results is empty",
             raw_text=_repr_body(original_body),
         )
     try:
-        songs = [StreamCallbackSong.model_validate(s) for s in results_raw]
+        songs = [StreamCallbackSong.model_validate(s) for s in candidates]
     except Exception as exc:
         raise AudDSerializationError(
             f"callback result.results entry: {exc}",

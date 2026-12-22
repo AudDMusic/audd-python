@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from time import monotonic
+from types import FrameType
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
@@ -44,7 +46,7 @@ ENTERPRISE_BASE = "https://enterprise.audd.io"
 _TOKEN_ENV_VAR = "AUDD_API_TOKEN"
 
 # Code 51 is server-side soft-deprecation. We emit a DeprecationWarning and
-# pass through the result if one is present.
+# pass through the result.
 _DEPRECATED_PARAMS_CODE = 51
 _HTTP_CLIENT_ERROR_FLOOR = 400
 
@@ -137,6 +139,24 @@ def _build_enterprise_fields(
     return fields
 
 
+def _warn_deprecated(detail: dict[str, Any]) -> None:
+    """Emit the message of a code-51 ``error`` or ``warning`` block.
+
+    Python shows a DeprecationWarning only when it points into the script that
+    is run, so this one points at the first line outside the SDK (and outside
+    asyncio, for a call that runs as a task).
+    """
+    level = 2
+    frame: FrameType | None = sys._getframe(1)
+    while frame is not None and str(
+        frame.f_globals.get("__name__"),
+    ).partition(".")[0] in ("audd", "asyncio"):
+        frame = frame.f_back
+        level += 1
+    message = detail.get("error_message", "Deprecated parameter used")
+    warnings.warn(str(message), DeprecationWarning, stacklevel=level)
+
+
 def _is_deprecation_pass_through(body: dict[str, Any]) -> bool:
     """Code 51 + a usable result → warn and return; don't raise.
 
@@ -154,12 +174,7 @@ def _maybe_warn_and_strip(body: dict[str, Any]) -> None:
     """If body carries a code-51 deprecation warning + a usable result, emit the
     warning and rewrite the body to look like a normal success response."""
     if _is_deprecation_pass_through(body):
-        err = body.get("error")
-        msg: Any = "Deprecated parameter used"
-        if isinstance(err, dict):
-            msg = err.get("error_message", msg)
-        warnings.warn(str(msg), DeprecationWarning, stacklevel=4)
-        body.pop("error", None)
+        _warn_deprecated(body.pop("error"))
         body["status"] = "success"
 
 
@@ -192,6 +207,10 @@ def _decode_or_raise(resp: HTTPResponse) -> dict[str, Any]:
             body, http_status=resp.http_status, request_id=resp.request_id,
         )
     if body.get("status") == "success":
+        # A deprecated parameter: the normal result, and a `warning` next to it.
+        warning = body.get("warning")
+        if isinstance(warning, dict) and warning.get("error_code") == _DEPRECATED_PARAMS_CODE:
+            _warn_deprecated(warning)
         return body
     raise AudDServerError(
         error_code=0,
@@ -230,9 +249,10 @@ def _decode_enterprise(resp: HTTPResponse) -> list[EnterpriseMatch]:
         # here (chunk offset + in-fragment offset) so callers don't lose it.
         base = _offset_to_seconds(chunk.offset)
         if base is not None:
+            base_ms = round(base * 1000)
             for song in chunk.songs:
-                song.start_seconds = base + (song.start_offset or 0) / 1000
-                song.end_seconds = base + (song.end_offset or 0) / 1000
+                song.start_seconds = (base_ms + (song.start_offset or 0)) / 1000
+                song.end_seconds = (base_ms + (song.end_offset or 0)) / 1000
         out.extend(chunk.songs)
     return out
 
@@ -307,10 +327,8 @@ class AudD(_BaseClient):
     is set).
 
     For per-call cancellation, pass ``timeout=`` (httpx will raise on
-    expiry). The SDK does not attempt to abort in-flight requests on its own,
-    and **server-side metering is consumed regardless of whether the local
-    request is cancelled** — so cancellation aborts only the local I/O wait,
-    not the server-side cost.
+    expiry). The SDK does not attempt to abort in-flight requests on its own.
+    A request you stop waiting for might still count as a request.
     """
 
     def __init__(
@@ -382,8 +400,8 @@ class AudD(_BaseClient):
     ) -> RecognitionResult | None:
         """Recognize a song from an audio clip; only the first 12 seconds are
         analyzed. Wrap in ``asyncio.wait_for`` (on AsyncAudD)
-        or use ``timeout=`` here for cancellation; note that **server-side
-        metering still consumes credit even if the local call is cancelled**.
+        or use ``timeout=`` here for cancellation; a call you cancel might
+        still count as a request.
 
         ``extra_parameters`` lets you pass additional form fields the typed
         kwargs don't cover — undocumented parameters or beta features.
@@ -512,9 +530,7 @@ class AsyncAudD(_BaseClient):
 
     For cancellation, wrap calls in ``asyncio.wait_for(...)`` or call
     ``Task.cancel()`` — the SDK passes httpx's standard cancellation through.
-    **Server-side metering still consumes credit even if the local call is
-    cancelled**, so cancellation aborts only the local I/O wait, not the
-    server-side cost.
+    A call you cancel might still count as a request.
     """
 
     def __init__(
@@ -584,8 +600,8 @@ class AsyncAudD(_BaseClient):
     ) -> RecognitionResult | None:
         """Recognize a song from an audio clip; only the first 12 seconds are
         analyzed. Wrap in ``asyncio.wait_for(...)`` for true
-        cancellation (or call ``Task.cancel()``). **Server-side metering still
-        consumes credit even if the local call is cancelled.**
+        cancellation (or call ``Task.cancel()``). A call you cancel might still
+        count as a request.
 
         ``extra_parameters`` lets you pass additional form fields the typed
         kwargs don't cover. Typed kwargs win on collision.

@@ -11,8 +11,10 @@ import pytest
 import respx
 
 from audd import AsyncAudD, AudD
+from audd._callbacks import parse_callback
 from audd.errors import (
     AudDAuthenticationError,
+    AudDSerializationError,
     AudDServerError,
     raise_from_error_response,
 )
@@ -344,3 +346,84 @@ def test_error_code_numeric_string_still_maps() -> None:
             http_status=200, request_id=None,
         )
     assert ei.value.error_code == 901
+
+
+# ============================================================================
+# A `result` of the wrong kind is no match; positions; callback bodies.
+# ============================================================================
+
+
+@respx.mock
+@pytest.mark.parametrize("result", [[], [{"title": "T"}], "x", 7, True])
+def test_a_result_of_the_wrong_kind_is_no_match(result: object) -> None:
+    respx.post("https://api.audd.io/").mock(
+        return_value=httpx.Response(200, json={"status": "success", "result": result}),
+    )
+    assert AudD(api_token="t").recognize("https://example.mp3") is None
+
+
+@respx.mock
+def test_positions_are_exact_to_the_millisecond() -> None:
+    """24 + 9020 / 1000 is 33.019999999999996 in floating point."""
+    song = {"title": "T", "start_offset": 9020, "end_offset": 9980}
+    respx.post("https://enterprise.audd.io/").mock(
+        return_value=httpx.Response(200, json={
+            "status": "success", "result": ["x", {"offset": "00:24", "songs": [song]}],
+        }),
+    )
+    [match] = AudD(api_token="t").recognize_enterprise("https://example.mp3", limit=1)
+    assert (match.start_seconds, match.end_seconds) == (33.02, 33.98)
+
+
+def test_callback_song_from_your_catalog_has_its_audio_id() -> None:
+    match, _ = parse_callback({"result": {"radio_id": 7, "results": [{"audio_id": "42"}]}})
+    assert match is not None and match.song is not None
+    assert match.song.audio_id == 42
+    assert "audio_id" not in (match.song.model_extra or {})
+
+
+def test_callback_fields_of_the_wrong_type() -> None:
+    match, _ = parse_callback(
+        '{"result":{"radio_id":[7],"timestamp":{"a":1},"play_length":[1],'
+        '"results":[1,null,"x",{"title":7,"score":"85"}]}}',
+    )
+    assert match is not None and match.song is not None
+    assert (match.radio_id, match.timestamp, match.play_length) == (None, None, None)
+    assert (match.song.title, match.song.score) == ("7", 85)
+    assert match.alternatives == []
+
+    _, notification = parse_callback(
+        '{"notification":{"radio_id":[3],"stream_running":[1],"notification_code":{"a":1},'
+        '"notification_message":"can\'t connect"},"time":{"a":1}}',
+    )
+    assert notification is not None
+    assert (notification.radio_id, notification.stream_running) == (None, None)
+    assert (notification.notification_code, notification.time) == (None, None)
+    assert notification.notification_message == "can't connect"
+
+
+def test_callback_time_as_text() -> None:
+    _, notification = parse_callback('{"notification":{"radio_id":3},"time":"1766358000"}')
+    assert notification is not None
+    assert notification.time == 1766358000
+
+
+@pytest.mark.parametrize("notification", ["null", '"x"', "[]", "[1]"])
+def test_a_notification_of_the_wrong_kind_never_hides_a_result(notification: str) -> None:
+    match, _ = parse_callback(
+        f'{{"notification":{notification},"result":{{"results":[{{"title":"T"}}]}}}}',
+    )
+    assert match is not None and match.song is not None
+    assert match.song.title == "T"
+
+
+@pytest.mark.parametrize("body", [
+    "", "hello", "null", "7", '"x"', "[]", "{}", b"\xff\xfe",
+    '{"notification":null}', '{"notification":[]}', '{"notification":"x"}',
+    '{"result":null}', '{"result":[]}', '{"result":"x"}',
+    '{"result":{"results":"x"}}', '{"result":{"results":[]}}', '{"result":{"results":[1]}}',
+    "[" * 100_000, '{"result":{"radio_id":' + "9" * 5_000 + "}}",
+])
+def test_a_body_that_is_no_callback_is_a_serialization_error(body: str | bytes) -> None:
+    with pytest.raises(AudDSerializationError):
+        parse_callback(body)
