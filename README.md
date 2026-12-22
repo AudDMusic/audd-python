@@ -319,7 +319,13 @@ async def audd_callback(request: Request):
     return {"ok": True}
 ```
 
-For frameworks that hand you only the raw body bytes (Sanic, Starlette without `Request`, queue consumers, replay tools), call `audd.streams.parse_callback(body_bytes)` directly.
+For frameworks that hand you only the raw body bytes (Sanic, Starlette without `Request`, queue consumers, replay tools), use `parse_callback`. It's a static method: a server that only receives callbacks needs no client and no API token.
+
+```python
+from audd.streams import Streams
+
+match, notif = Streams.parse_callback(body_bytes)
+```
 
 ### Longpoll
 
