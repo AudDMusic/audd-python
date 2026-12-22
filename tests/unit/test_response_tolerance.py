@@ -339,6 +339,15 @@ def test_error_code_none_defaults_to_zero() -> None:
     assert ei.value.error_code == 0
 
 
+def test_error_code_infinity_defaults_to_zero() -> None:
+    with pytest.raises(AudDServerError) as ei:
+        raise_from_error_response(
+            {"status": "error", "error": {"error_code": float("inf"), "error_message": "m"}},
+            http_status=200, request_id=None,
+        )
+    assert ei.value.error_code == 0
+
+
 def test_error_code_numeric_string_still_maps() -> None:
     with pytest.raises(AudDAuthenticationError) as ei:
         raise_from_error_response(
@@ -373,6 +382,19 @@ def test_positions_are_exact_to_the_millisecond() -> None:
     )
     [match] = AudD(api_token="t").recognize_enterprise("https://example.mp3", limit=1)
     assert (match.start_seconds, match.end_seconds) == (33.02, 33.98)
+
+
+@respx.mock
+@pytest.mark.parametrize("offset", ["nan", "inf", "1e999", "00:1e999", 10**400])
+def test_an_offset_that_is_no_time_leaves_the_positions_empty(offset: object) -> None:
+    respx.post("https://enterprise.audd.io/").mock(
+        return_value=httpx.Response(200, json={
+            "status": "success",
+            "result": [{"offset": offset, "songs": [{"title": "T", "score": 90}]}],
+        }),
+    )
+    matches = AudD(api_token="t").recognize_enterprise("https://x.mp3", limit=1)
+    assert [(m.title, m.start_seconds, m.end_seconds) for m in matches] == [("T", None, None)]
 
 
 def test_callback_song_from_your_catalog_has_its_audio_id() -> None:

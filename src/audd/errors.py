@@ -156,7 +156,7 @@ def _safe_error_code(value: Any) -> int:
     """
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 

@@ -236,9 +236,9 @@ def _offset_to_seconds(offset: str | None) -> float | None:
         total = 0.0
         for part in text.split(":"):
             total = total * 60 + float(part)
-        return total
     except ValueError:
         return None
+    return total if math.isfinite(total) else None
 
 
 def _coerce_model_list(value: Any, model: type[BaseModel]) -> list[Any]:
