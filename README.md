@@ -113,13 +113,14 @@ For ad-hoc inspection during development, `result.pretty_print()` dumps the full
 The typed models cover what AudD documents. To read additional fields the server returns, go through `model_extra`:
 
 ```python
-result = audd.recognize("https://example.mp3", return_metadata=["apple_music"])
+result = audd.recognize("https://audd.tech/example.mp3", return_metadata=["apple_music"])
+if result:
+    # Top-level extras
+    genre = result.model_extra.get("genre")
 
-# Top-level extras
-genre = result.model_extra.get("genre")
-
-# Nested extras inside a typed metadata block
-artwork = result.apple_music.model_extra.get("artwork")
+    # Nested extras inside a typed metadata block
+    if result.apple_music:
+        artwork = result.apple_music.model_extra.get("artwork")
 ```
 
 This is the supported API for fields outside the typed surface. Beta features and per-account custom fields show up here.
@@ -128,7 +129,7 @@ For the **request** side, every call accepts an `extra_parameters` dict for send
 
 ```python
 result = audd.recognize(
-    "https://example.mp3",
+    "https://audd.tech/example.mp3",
     return_metadata="apple_music",
     extra_parameters={"some_beta_flag": "true"},
 )
@@ -183,7 +184,7 @@ Idiomatic catch:
 from audd import AudD, AudDAuthenticationError, AudDInvalidAudioError, AudDAPIError
 
 try:
-    result = AudD().recognize("https://example.mp3")
+    result = AudD().recognize("https://audd.tech/example.mp3")
 except AudDAuthenticationError as e:
     raise SystemExit(f"check your token: [#{e.error_code}] {e.message}")
 except AudDInvalidAudioError as e:
