@@ -67,7 +67,7 @@ markers = [
 [tool.mypy]
 strict = true
 python_version = "3.10"
-files = ["src/audd"]
+files = ["src/audd", "tests/typing"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"

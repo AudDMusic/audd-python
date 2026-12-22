@@ -94,13 +94,15 @@ result = audd.recognize(
     "https://audd.tech/example.mp3",
     return_metadata=["apple_music", "spotify"],
 )
-print(result.apple_music.url)        # direct Apple Music link
-print(result.spotify.uri)            # spotify:track:...
-print(result.spotify.preview_url)    # 30-second preview (only available via metadata block)
-print(result.preview_url())          # first preview across requested providers, or None
+if result:
+    if result.apple_music:
+        print(result.apple_music.url)  # direct Apple Music link
+    if result.spotify:
+        print(result.spotify.uri)      # spotify:track:...
+    print(result.preview_url())        # first preview across requested providers, or None
 ```
 
-Valid `return_metadata` values: `apple_music`, `spotify`, `deezer`, `musicbrainz`. Attributes are `None` when not requested.
+Valid `return_metadata` values: `apple_music`, `spotify`, `deezer`, `musicbrainz`. An attribute is `None` when you didn't request it, or when there's no data from that provider for the song.
 
 `EnterpriseMatch` (returned by `recognize_enterprise`) carries the same core tags plus `score`, `isrc`, `upc`, `audio_id` for custom-catalog matches, and — the fields you need for a long file — **`start_seconds` and `end_seconds`**: where this song plays in your file, in seconds (e.g. `64.2` to `71.8`). Feed them straight to a player or `ffmpeg`. They're computed for you while parsing the chunked enterprise response, and `recognize_enterprise` requests accurate offsets by default so they're precise to the sub-second. (`start_offset`/`end_offset` are the raw millisecond positions *within* AudD's internal 12-second scan fragment that these are derived from; you rarely need them directly.) Access to `isrc`, `upc`, and `score` requires a Startup plan or higher — [contact us](mailto:api@audd.io) for enterprise features.
 
@@ -253,7 +255,7 @@ def on_callback(request):
         return
     if match:
         print(match.song.artist, "—", match.song.title)
-    else:
+    elif notif:
         print("notification:", notif.notification_message)
 ```
 
@@ -312,7 +314,7 @@ async def audd_callback(request: Request):
         return {"ok": True}
     if match:
         print(match.song.artist, "—", match.song.title)
-    else:
+    elif notif:
         print("notification:", notif.notification_message)
     return {"ok": True}
 ```

@@ -12,6 +12,7 @@ This repository is the official Python SDK for the AudD music recognition API, p
 - `src/audd/_http.py`, `_retry.py`, `_source.py`: transport, retry classes, source detection
 - `src/audd/_version.py`: the package version (hatch reads it)
 - `tests/unit/`: offline tests, HTTP mocked with `respx`
+- `tests/typing/`: a program as users write it, checked by mypy and never run
 - `tests/contract/`: response parsing checked against fixtures from AudDMusic/audd-openapi
 - `tests/integration/`: live API tests
 - `examples/`: runnable scripts
@@ -23,7 +24,7 @@ What CI runs (`.github/workflows/ci.yml`, Python 3.10 to 3.13):
 ```sh
 pip install -e '.[dev]'
 python -m ruff check src/audd/ tests/
-python -m mypy src/audd/
+python -m mypy
 python -m pytest tests/unit/ -v --tb=short
 ```
 
@@ -45,9 +46,9 @@ AUDD_OPENAPI_FIXTURES=../audd-openapi/fixtures python -m pytest tests/contract/ 
 - `recognize()` returns `None` when the request succeeded and no song matched. That is not an error.
 - Public names use `AudD` casing (`AudD`, `AsyncAudD`, `AudDError`, `AudDEvent`), never `Audd`.
 - `AsyncAudD` keeps the same namespaces and methods as `AudD`.
-- Retries follow the classes in the README's Configuration section: recognition isn't retried once the upload has finished, and `custom_catalog.add` is never retried automatically.
+- Retries follow the classes in the README's Configuration section: recognition is retried only when no connection could be made or it broke during the upload, and after a 5xx, and `custom_catalog.add` is never retried automatically.
 - `on_event` events never carry the API token or the request bytes.
-- New fields the server returns stay reachable through `extras`; request fields the SDK doesn't type go through `extra_parameters`, and typed arguments win on collision.
+- New fields the server returns stay reachable through `model_extra`; request fields the SDK doesn't type go through `extra_parameters`, and typed arguments win on collision.
 - README.md is the full reference. Update it when the public API changes.
 - Pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes to PyPI. Don't tag or publish unless asked.
 

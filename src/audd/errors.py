@@ -27,7 +27,7 @@ class AudDAPIError(AudDError):
         self.message = message
         self.http_status = http_status
         self.request_id = request_id
-        self.requested_params = requested_params or {}
+        self.requested_params: dict[str, Any] = requested_params or {}
         self.request_method = request_method
         self.branded_message = branded_message
         self.raw_response = raw_response

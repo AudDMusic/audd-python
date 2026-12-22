@@ -16,14 +16,20 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from io import IOBase
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from audd._retry import SourceNotRetryableError
 
+
+class _BinaryReader(Protocol):
+    """A file opened in binary mode, an upload, a response: anything whose read() returns bytes."""
+
+    def read(self, size: int = ..., /) -> bytes: ...
+
+
 # Source: URL string, filesystem path (str or Path), file-like, or raw bytes.
-Source = str | Path | IOBase | bytes | bytearray
+Source = str | Path | bytes | bytearray | _BinaryReader
 
 # Output: (data, files_or_None, cleanup_or_None). `files` may be None for
 # URL-source. `cleanup` closes any file handle the SDK itself opened for this
@@ -55,7 +61,7 @@ def prepare_source(source: Any) -> Callable[[], PreparedRequest]:
 
     For file paths and bytes, each call returns a fresh handle/buffer so that
     retried requests don't read from an exhausted source. For file-like
-    objects (IOBase), each call seeks back to the original position before
+    objects, each call seeks back to the original position before
     returning, if the object is seekable; if not, attempt 2 isn't sent (it
     would carry zero bytes) and the first attempt's failure is raised.
 

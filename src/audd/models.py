@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import sys
 import types
-from typing import Any, Literal, TextIO, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TextIO, Union, get_args, get_origin
 from urllib.parse import urlparse
 
 from pydantic import (
@@ -156,13 +156,18 @@ class _Forward(BaseModel):
     # strict + no inf/nan: well-typed responses validate directly; every
     # wrong-typed scalar funnels into the wrap validator below, where the
     # family coercion policy (not pydantic's lax rules) decides the outcome.
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="allow",
         populate_by_name=True,
         str_strip_whitespace=False,
         strict=True,
         allow_inf_nan=False,
     )
+
+    if TYPE_CHECKING:
+        # pydantic declares it as possibly None, for models that don't accept unknown fields.
+        @property
+        def model_extra(self) -> dict[str, Any]: ...
 
     @model_validator(mode="wrap")
     @classmethod
@@ -618,7 +623,7 @@ class StreamCallbackMatch(_Forward):
     radio_id: int | None = None
     timestamp: str | None = None
     play_length: int | None = None
-    song: StreamCallbackSong | None = None
+    song: StreamCallbackSong = None  # type: ignore[assignment]  # the parser always sets it
     alternatives: list[StreamCallbackSong] = []
     raw_response: dict[str, Any] | None = None
 

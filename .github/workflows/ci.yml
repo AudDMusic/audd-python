@@ -30,6 +30,6 @@ jobs:
       - name: Ruff
         run: python -m ruff check src/audd/ tests/
       - name: Mypy
-        run: python -m mypy src/audd/
+        run: python -m mypy
       - name: Unit tests
         run: python -m pytest tests/unit/ -v --tb=short
