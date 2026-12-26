@@ -123,7 +123,7 @@ if result:
         artwork = result.apple_music.model_extra.get("artwork")
 ```
 
-This is the supported API for fields outside the typed surface. Beta features and per-account custom fields show up here.
+This is the supported API for fields outside the typed surface, such as per-account custom fields.
 
 For the **request** side, every call accepts an `extra_parameters` dict for sending additional form fields the typed kwargs don't cover:
 

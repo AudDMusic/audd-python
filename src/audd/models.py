@@ -576,9 +576,8 @@ class Stream(_Forward):
 class StreamCallbackSong(_Forward):
     """One candidate song in a recognition match.
 
-    Almost every match has exactly one song; multiple candidates only appear
-    when the same fingerprint resolves to several near-identical catalog records
-    (variant releases, different masters, regional editions).
+    A match's ``song`` is the top match; its ``alternatives`` are other
+    candidates for the same play.
     """
 
     audio_id: int | None = None
@@ -611,9 +610,9 @@ class StreamCallbackSong(_Forward):
 class StreamCallbackMatch(_Forward):
     """One recognition event from a stream callback or longpoll: one play of a song.
 
-    The top match is always available as ``song``. Rare extra candidates for
-    the same play — which **may have a different artist or title** from the top
-    match (variant catalog releases, near-duplicates) — live in ``alternatives``.
+    The top match is always available as ``song``. Other candidates for the same
+    play, which **may have a different artist or title** from the top match, are
+    in ``alternatives``.
 
     The full unparsed callback body is available as ``raw_response`` for
     debugging or forwarding; unknown top-level keys round-trip through

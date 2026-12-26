@@ -404,8 +404,8 @@ class AudD(_BaseClient):
         still count as a request.
 
         ``extra_parameters`` lets you pass additional form fields the typed
-        kwargs don't cover — undocumented parameters or beta features.
-        Typed kwargs (``return_metadata``, ``market``) take precedence on collision.
+        kwargs don't cover. Typed kwargs (``return_metadata``, ``market``) take
+        precedence on collision.
         """
         reopen = prepare_source(source)
         ret = _format_return(return_metadata)
