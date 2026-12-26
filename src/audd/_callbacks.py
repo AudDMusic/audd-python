@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json as _json
+import re
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -13,6 +14,11 @@ from audd.models import (
     StreamCallbackSong,
     _coerce_int,
 )
+
+# A callback has a few nested levels. Python's own limit for JSON can be too high for a
+# thread with a small stack, and then thousands of brackets would end the whole process.
+_MAX_LEVELS = 100
+_TEXT_OR_BRACKET = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"?|[\[\]{}]', re.DOTALL)
 
 
 class DuplicateReturnParameterError(AudDInvalidRequestError):
@@ -90,6 +96,7 @@ def _coerce_to_dict(body: dict[str, Any] | bytes | str) -> dict[str, Any]:
         return body
     raw_text = body.decode("utf-8", errors="replace") if isinstance(body, bytes) else body
     try:
+        _check_levels(raw_text)
         parsed = _json.loads(raw_text)
     except (ValueError, RecursionError) as exc:  # also a number that is too long, or nesting
         raise AudDSerializationError(
@@ -102,6 +109,20 @@ def _coerce_to_dict(body: dict[str, Any] | bytes | str) -> dict[str, Any]:
             raw_text=raw_text,
         )
     return parsed
+
+
+def _check_levels(text: str) -> None:
+    if text.count("[") + text.count("{") <= _MAX_LEVELS:
+        return
+    level = 0
+    for found in _TEXT_OR_BRACKET.finditer(text):
+        first = found.group()[0]
+        if first in "[{":
+            level += 1
+            if level > _MAX_LEVELS:
+                raise ValueError(f"more than {_MAX_LEVELS} nested levels")
+        elif first in "]}":
+            level -= 1
 
 
 def _parse_match(

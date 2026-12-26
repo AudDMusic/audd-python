@@ -127,3 +127,32 @@ def test_add_return_to_url_raises_on_duplicate() -> None:
 def test_add_return_to_url_no_metadata_passes_through() -> None:
     url = add_return_to_url("https://x.com/cb?other=1", None)
     assert url == "https://x.com/cb?other=1"
+
+
+@pytest.mark.parametrize("opened, closed", [("[", "]"), ('{"a":', "}")])
+@pytest.mark.parametrize("levels", [150, 900, 5_000, 100_000])
+def test_parse_callback_refuses_deeply_nested_json(opened: str, closed: str, levels: int) -> None:
+    nested = opened * levels + "1" + closed * levels
+    for start, end in (
+        ('{"result":{"radio_id":1,"results":[{"artist":"A","title":"T","x":', "}]}}"),
+        ('{"notification":{"radio_id":1,"notification_code":650,"x":', "}}"),
+    ):
+        body = start + nested + end
+        with pytest.raises(AudDSerializationError, match="nested"):
+            parse_callback(body)
+        with pytest.raises(AudDSerializationError, match="nested"):
+            parse_callback(body.encode())
+
+
+def test_parse_callback_reads_a_few_nested_levels() -> None:
+    nested = "[" * 50 + "1" + "]" * 50
+    body = '{"result":{"results":[{"artist":"A","title":"T","x":' + nested + "}]}}"
+    match, _ = parse_callback(body)
+    assert match is not None and match.song.title == "T"
+
+
+def test_parse_callback_only_counts_brackets_outside_of_texts() -> None:
+    title = '["{' * 200 + "\\" + '"' + "[" * 200
+    songs = [{"artist": "A", "title": title, "score": n} for n in range(300)]
+    match, _ = parse_callback(json.dumps({"result": {"radio_id": 1, "results": songs}}))
+    assert match is not None and match.song.title == title and len(match.alternatives) == 299
