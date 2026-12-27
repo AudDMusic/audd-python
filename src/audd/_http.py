@@ -22,6 +22,17 @@ class HTTPResponse:
     raw_text: str  # original response body text (for AudDSerializationError diagnostics)
 
 
+class HiddenToken(str):
+    """The API token, with a repr that doesn't show it. Tools that print the variables of a
+    failed call (Loguru, Sentry, ``traceback`` with ``capture_locals=True``) use the repr.
+    """
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "'<hidden>'"
+
+
 def _request_id(headers: Mapping[str, str]) -> str | None:
     return headers.get("x-request-id") or headers.get("X-Request-ID")
 
@@ -54,9 +65,9 @@ class HTTPClient:
         with self._token_lock:
             self._api_token = new_token
 
-    def _current_token(self) -> str:
+    def _current_token(self) -> HiddenToken:
         with self._token_lock:
-            return self._api_token
+            return HiddenToken(self._api_token)
 
     def post_form(
         self,
@@ -144,9 +155,9 @@ class AsyncHTTPClient:
         with self._token_lock:
             self._api_token = new_token
 
-    def _current_token(self) -> str:
+    def _current_token(self) -> HiddenToken:
         with self._token_lock:
-            return self._api_token
+            return HiddenToken(self._api_token)
 
     async def post_form(
         self,

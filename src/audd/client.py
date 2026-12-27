@@ -16,6 +16,7 @@ import httpx
 from audd._http import (
     ENTERPRISE_TIMEOUTS,
     AsyncHTTPClient,
+    HiddenToken,
     HTTPClient,
     HTTPResponse,
 )
@@ -51,17 +52,17 @@ _DEPRECATED_PARAMS_CODE = 51
 _HTTP_CLIENT_ERROR_FLOOR = 400
 
 
-def _resolve_token(api_token: str | None) -> str:
+def _resolve_token(api_token: str | None) -> HiddenToken:
     """Resolve api_token from explicit arg → AUDD_API_TOKEN env var → error.
 
     Raising loudly here is deliberate: silently allowing an empty token would
     surface as a confusing #901 from the server later.
     """
     if api_token:
-        return api_token
+        return HiddenToken(api_token)
     env = os.environ.get(_TOKEN_ENV_VAR)
     if env:
-        return env
+        return HiddenToken(env)
     raise ValueError(
         "AudD api_token not supplied and AUDD_API_TOKEN env var is unset. "
         "Get a token at https://dashboard.audd.io and pass it as "
@@ -281,7 +282,7 @@ class _BaseClient:
     @property
     def api_token(self) -> str:
         with self._token_lock:
-            return self._api_token
+            return str(self._api_token)
 
     def set_api_token(self, new_token: str) -> None:
         """Rotate the api_token used for subsequent requests.
@@ -340,16 +341,16 @@ class AudD(_BaseClient):
         httpx_client: httpx.Client | None = None,
         on_event: OnEventHook | None = None,
     ) -> None:
-        token = _resolve_token(api_token)
+        api_token = _resolve_token(api_token)
         super().__init__(
-            token,
+            api_token,
             max_retries=max_retries,
             backoff_factor=backoff_factor,
             on_event=on_event,
         )
-        self._http = HTTPClient(token, httpx_client=httpx_client)
+        self._http = HTTPClient(api_token, httpx_client=httpx_client)
         self._enterprise_http = HTTPClient(
-            token,
+            api_token,
             timeouts=ENTERPRISE_TIMEOUTS,
             httpx_client=httpx_client,
         )
@@ -542,16 +543,16 @@ class AsyncAudD(_BaseClient):
         httpx_client: httpx.AsyncClient | None = None,
         on_event: OnEventHook | None = None,
     ) -> None:
-        token = _resolve_token(api_token)
+        api_token = _resolve_token(api_token)
         super().__init__(
-            token,
+            api_token,
             max_retries=max_retries,
             backoff_factor=backoff_factor,
             on_event=on_event,
         )
-        self._http = AsyncHTTPClient(token, httpx_client=httpx_client)
+        self._http = AsyncHTTPClient(api_token, httpx_client=httpx_client)
         self._enterprise_http = AsyncHTTPClient(
-            token,
+            api_token,
             timeouts=ENTERPRISE_TIMEOUTS,
             httpx_client=httpx_client,
         )
