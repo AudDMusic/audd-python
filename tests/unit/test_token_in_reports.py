@@ -1,9 +1,9 @@
-"""Loguru, Sentry and ``traceback`` with ``capture_locals=True`` print the variables of a failed call. The API token
-must not be among them."""
+"""Tools such as Loguru and Sentry print the variables of a failed call. The API token must not be among them."""
 from __future__ import annotations
 
 import traceback
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 
 import httpx
 import pytest
@@ -22,9 +22,17 @@ def _too_late(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadTimeout("too late", request=request)
 
 
-def _report(error: BaseException) -> str:
+def _report(error: BaseException | None) -> str:
     """What a tool that prints variables shows, also for the errors behind this one."""
-    return "".join(traceback.TracebackException.from_exception(error, capture_locals=True).format())
+    shown = []
+    while error is not None:
+        shown.append(repr(error))
+        for frame, _ in traceback.walk_tb(error.__traceback__):
+            for name, value in frame.f_locals.items():
+                with suppress(Exception):  # an object that wasn't finished might not have a repr
+                    shown.append(f"{name} = {value!r}")
+        error = error.__cause__ or error.__context__
+    return "\n".join(shown)
 
 
 def _tokens(error: BaseException | None) -> list[str]:
