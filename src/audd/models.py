@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sys
 import types
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TextIO, Union, get_args, get_origin
 from urllib.parse import urlparse
 
@@ -630,6 +631,58 @@ class StreamCallbackMatch(_Forward):
     @classmethod
     def _coerce_alternatives(cls, v: Any) -> Any:
         return _coerce_model_list(v, StreamCallbackSong)
+
+
+class StreamPlay(StreamCallbackMatch):
+    """One stored play of a song on a stream: what the callback for it had, plus
+    ``play_id`` and ``start_time``.
+
+    ``play_length`` is ``None`` for streams with ``callbacks="before"``.
+    ``raw_response`` is the play as the API returned it.
+    """
+
+    play_id: str | None = None
+    """The ID of the play. It's the same in every request, so you can use it as a key."""
+    start_time: int | None = None
+    """When the play started, in seconds since 1970. ``timestamp`` has the same time as text."""
+
+
+class StreamPlaysPage(_Forward):
+    """One page of stored plays."""
+
+    plays: list[StreamPlay] = []
+    next_cursor: str | None = None
+    """Pass it as ``cursor`` to get the next page. ``None`` on the last page."""
+
+
+class StreamReportRow(_Forward):
+    """How often one song was played. Which fields are set depends on ``group_by``."""
+
+    radio_id: int | None = None
+    """The stream, if the report is grouped by stream."""
+    date: str | None = None
+    """The day (``YYYY-MM-DD``) in the time zone of the report, if it is grouped by day."""
+    artist: str = ""
+    title: str = ""
+    album: str = ""
+    label: str = ""
+    isrc: str = ""
+    upc: str = ""
+    audio_id: int | None = None
+    """Set only for songs from your custom catalog."""
+    plays: int = 0
+    play_length: int = 0
+    """For how long the song was played in all of these plays together, in seconds. Plays
+    without a length count as 0, for example all plays of streams with ``callbacks="before"``."""
+
+
+@dataclass(frozen=True)
+class StreamReportFile:
+    """An airplay report as a CSV or Excel file."""
+
+    content: bytes = field(repr=False)
+    filename: str
+    """A name for the file, for example ``audd-airplay-20261201-20261231.csv``."""
 
 
 class StreamCallbackNotification(_Forward):

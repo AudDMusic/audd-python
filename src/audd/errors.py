@@ -65,7 +65,7 @@ class AudDCustomCatalogAccessError(AudDSubscriptionError):
 
 
 class AudDInvalidRequestError(AudDAPIError):
-    """50 / 51 / 600 / 601 / 602 / 700 / 701 / 702 / 906 — bad input from caller."""
+    """50 / 51 / 600 / 601 / 602 / 612 / 700 / 701 / 702 / 906 — bad input from caller."""
 
 
 class AudDInvalidAudioError(AudDAPIError):
@@ -73,7 +73,7 @@ class AudDInvalidAudioError(AudDAPIError):
 
 
 class AudDRateLimitError(AudDAPIError):
-    """611 — per-stream daily rate limit (and HTTP 429)."""
+    """611 — per-stream daily rate limit (and HTTP 429); 613 — too many test callbacks."""
 
 
 class AudDStreamLimitError(AudDAPIError):
@@ -124,6 +124,7 @@ _CODE_MAP: dict[int, type[AudDAPIError]] = {
     600: AudDInvalidRequestError,
     601: AudDInvalidRequestError,
     602: AudDInvalidRequestError,
+    612: AudDInvalidRequestError,
     700: AudDInvalidRequestError,
     701: AudDInvalidRequestError,
     702: AudDInvalidRequestError,
@@ -133,6 +134,7 @@ _CODE_MAP: dict[int, type[AudDAPIError]] = {
     500: AudDInvalidAudioError,
     610: AudDStreamLimitError,
     611: AudDRateLimitError,
+    613: AudDRateLimitError,
     907: AudDNotReleasedError,
     19: AudDBlockedError,
     31337: AudDBlockedError,

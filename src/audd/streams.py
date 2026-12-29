@@ -5,10 +5,11 @@ import asyncio
 import inspect
 import logging
 import threading
-from collections.abc import AsyncIterator, Awaitable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from queue import Empty, Queue
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -16,6 +17,18 @@ from audd._callbacks import (
     add_return_to_url,
     derive_longpoll_category,
     parse_callback,
+)
+from audd._history import (
+    PLAYS_TIMEOUT,
+    REPORT_TIMEOUT,
+    fields,
+    next_page_request,
+    parse_plays_page,
+    parse_report_file,
+    plays_requests,
+    radio_ids,
+    report_fields,
+    unix_seconds,
 )
 from audd._http import DEFAULT_TIMEOUTS, AsyncHTTPClient, HTTPClient
 from audd._retry import RetryPolicy, retry_async, retry_sync
@@ -31,6 +44,10 @@ from audd.models import (
     Stream,
     StreamCallbackMatch,
     StreamCallbackNotification,
+    StreamPlay,
+    StreamPlaysPage,
+    StreamReportFile,
+    StreamReportRow,
     _coerce_int,
     _coerce_model_list,
 )
@@ -691,9 +708,16 @@ class Streams(_StreamsBase):
         self._read = read_policy
         self._mutating = mutating_policy
 
-    def _post(self, path: str, data: dict[str, Any], policy: RetryPolicy) -> Any:
+    def _post(
+        self,
+        path: str,
+        data: Mapping[str, Any],
+        policy: RetryPolicy,
+        *,
+        timeout: httpx.Timeout | None = None,
+    ) -> Any:
         def _do() -> Any:
-            return self._http.post_form(f"{API_BASE}/{path}/", data=data)
+            return self._http.post_form(f"{API_BASE}/{path}/", data=dict(data), timeout=timeout)
 
         try:
             resp = retry_sync(_do, policy)
@@ -747,6 +771,150 @@ class Streams(_StreamsBase):
     def delete(self, radio_id: int) -> None:
         self._post("deleteStream", {"radio_id": str(radio_id)}, self._mutating)
 
+    def _plays_page(self, data: dict[str, str]) -> StreamPlaysPage:
+        result = self._post("getStreamPlays", data, self._read, timeout=PLAYS_TIMEOUT)
+        return parse_plays_page(result)
+
+    def plays(
+        self,
+        radio_id: int | str | Iterable[int] | None = None,
+        *,
+        from_time: datetime | float | None = None,
+        to_time: datetime | float | None = None,
+        order: Literal["asc", "desc"] = "asc",
+        page_size: int = 100,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> Iterator[StreamPlay]:
+        """All the plays of your streams in a time range, one after another.
+
+        AudD stores the plays of all streams for 13 months, if the account has a
+        callback URL (the first ones are from December 19, 2026). The pages are
+        requested while you iterate:
+
+        .. code-block:: python
+
+            day = datetime(2026, 12, 20, tzinfo=timezone.utc)
+            for play in audd.streams.plays(7, from_time=day, to_time=day + timedelta(days=1)):
+                print(play.timestamp, play.song.artist, "-", play.song.title)
+
+        Args:
+            radio_id: one stream or several. All of your streams by default,
+                also the ones you've deleted.
+            from_time: plays that started at this time or later: a datetime with
+                a time zone, or seconds since 1970. 24 hours before ``to_time``
+                by default. The range can be of any length.
+            to_time: plays that started before this time. Now by default.
+            order: ``"asc"`` for the oldest plays first, ``"desc"`` for the newest.
+            page_size: how many plays each request asks for, up to 1000. A larger
+                number is faster, but if your callbacks have data from Apple Music
+                or Spotify, 1000 plays can be 12 MB.
+            extra_parameters: additional form fields. Typed fields win on collision.
+        """
+        return self._all_plays(plays_requests(
+            radio_id, from_time, to_time, order, page_size, extra_parameters,
+        ))
+
+    def _all_plays(self, requests: list[dict[str, str]]) -> Iterator[StreamPlay]:
+        for first in requests:
+            page = self._plays_page(first)
+            yield from page.plays
+            while page.next_cursor is not None:
+                page = self._plays_page(next_page_request(first, page.next_cursor))
+                yield from page.plays
+
+    def plays_page(
+        self,
+        radio_id: int | str | Iterable[int] | None = None,
+        *,
+        from_time: datetime | float | None = None,
+        to_time: datetime | float | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> StreamPlaysPage:
+        """One page of the plays of your streams. See :meth:`plays`, which gets all the pages.
+
+        ``limit`` is how many plays you want on the page, up to 1000 (100 by default).
+        For the next page, pass ``cursor=page.next_cursor``. The time range can be up
+        to 92 days long here. ``extra_parameters`` are additional form fields. Typed
+        fields win on collision.
+        """
+        return self._plays_page(fields(
+            extra_parameters,
+            radio_id=radio_ids(radio_id),
+            from_time=unix_seconds("from_time", from_time),
+            to_time=unix_seconds("to_time", to_time),
+            order=order,
+            limit=limit,
+            cursor=cursor,
+        ))
+
+    def report(
+        self,
+        from_time: datetime | float,
+        to_time: datetime | float,
+        *,
+        radio_id: int | str | Iterable[int] | None = None,
+        group_by: str | Iterable[str] | None = None,
+        timezone: str | None = None,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> list[StreamReportRow]:
+        """How often each song was played, as rows.
+
+        Args:
+            from_time: plays that started at this time or later: a datetime with
+                a time zone, or seconds since 1970.
+            to_time: plays that started before this time. The range can be up to
+                92 days long.
+            radio_id: one stream or several. All of your streams by default.
+            group_by: ``"stream,song,day"`` (default), ``"stream,song"``,
+                ``"song,day"``, or ``"song"``. A list of these words works, too.
+            timezone: the time zone for the days, for example ``"Europe/Berlin"``.
+                ``"UTC"`` by default.
+            extra_parameters: additional form fields. Typed fields win on collision.
+        """
+        data = report_fields(from_time, to_time, radio_id, group_by, timezone, extra_parameters)
+        result = self._post("getStreamReport", data, self._read, timeout=REPORT_TIMEOUT)
+        return _coerce_model_list(
+            result.get("rows") if isinstance(result, dict) else None, StreamReportRow,
+        )
+
+    def report_file(
+        self,
+        from_time: datetime | float,
+        to_time: datetime | float,
+        *,
+        format: Literal["csv", "xlsx"],
+        radio_id: int | str | Iterable[int] | None = None,
+        group_by: str | Iterable[str] | None = None,
+        timezone: str | None = None,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> StreamReportFile:
+        """The same report as :meth:`report` as a CSV or Excel file.
+
+        .. code-block:: python
+
+            file = audd.streams.report_file(start, end, format="xlsx")
+            Path(file.filename).write_bytes(file.content)
+        """
+        data = report_fields(from_time, to_time, radio_id, group_by, timezone, extra_parameters)
+        data["format"] = format
+
+        def _do() -> Any:
+            return self._http.post_for_file(
+                f"{API_BASE}/getStreamReport/", data, timeout=REPORT_TIMEOUT,
+            )
+
+        try:
+            resp = retry_sync(_do, self._read)
+        except httpx.RequestError as exc:
+            raise AudDConnectionError(str(exc), original=exc) from exc
+        if resp.json_body is not None or resp.http_status >= _HTTP_CLIENT_ERROR_FLOOR:
+            _decode_success(resp.json_body, resp.http_status, resp.request_id)
+        return parse_report_file(resp, format)
+
+    # Below this method, `list` in an annotation would mean the method, and not the type.
     def list(self) -> list[Stream]:
         result = self._post("getStreams", {}, self._read)
         return _coerce_model_list(result, Stream)
@@ -850,9 +1018,18 @@ class AsyncStreams(_StreamsBase):
         self._read = read_policy
         self._mutating = mutating_policy
 
-    async def _post(self, path: str, data: dict[str, Any], policy: RetryPolicy) -> Any:
+    async def _post(
+        self,
+        path: str,
+        data: Mapping[str, Any],
+        policy: RetryPolicy,
+        *,
+        timeout: httpx.Timeout | None = None,
+    ) -> Any:
         async def _do() -> Any:
-            return await self._http.post_form(f"{API_BASE}/{path}/", data=data)
+            return await self._http.post_form(
+                f"{API_BASE}/{path}/", data=dict(data), timeout=timeout,
+            )
 
         try:
             resp = await retry_async(_do, policy)
@@ -905,6 +1082,152 @@ class AsyncStreams(_StreamsBase):
     async def delete(self, radio_id: int) -> None:
         await self._post("deleteStream", {"radio_id": str(radio_id)}, self._mutating)
 
+    async def _plays_page(self, data: dict[str, str]) -> StreamPlaysPage:
+        result = await self._post("getStreamPlays", data, self._read, timeout=PLAYS_TIMEOUT)
+        return parse_plays_page(result)
+
+    def plays(
+        self,
+        radio_id: int | str | Iterable[int] | None = None,
+        *,
+        from_time: datetime | float | None = None,
+        to_time: datetime | float | None = None,
+        order: Literal["asc", "desc"] = "asc",
+        page_size: int = 100,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> AsyncIterator[StreamPlay]:
+        """All the plays of your streams in a time range, one after another.
+
+        AudD stores the plays of all streams for 13 months, if the account has a
+        callback URL (the first ones are from December 19, 2026). The pages are
+        requested while you iterate:
+
+        .. code-block:: python
+
+            day = datetime(2026, 12, 20, tzinfo=timezone.utc)
+            async for play in audd.streams.plays(7, from_time=day, to_time=day + timedelta(days=1)):
+                print(play.timestamp, play.song.artist, "-", play.song.title)
+
+        Args:
+            radio_id: one stream or several. All of your streams by default,
+                also the ones you've deleted.
+            from_time: plays that started at this time or later: a datetime with
+                a time zone, or seconds since 1970. 24 hours before ``to_time``
+                by default. The range can be of any length.
+            to_time: plays that started before this time. Now by default.
+            order: ``"asc"`` for the oldest plays first, ``"desc"`` for the newest.
+            page_size: how many plays each request asks for, up to 1000. A larger
+                number is faster, but if your callbacks have data from Apple Music
+                or Spotify, 1000 plays can be 12 MB.
+            extra_parameters: additional form fields. Typed fields win on collision.
+        """
+        return self._all_plays(plays_requests(
+            radio_id, from_time, to_time, order, page_size, extra_parameters,
+        ))
+
+    async def _all_plays(self, requests: list[dict[str, str]]) -> AsyncIterator[StreamPlay]:
+        for first in requests:
+            page = await self._plays_page(first)
+            for play in page.plays:
+                yield play
+            while page.next_cursor is not None:
+                page = await self._plays_page(next_page_request(first, page.next_cursor))
+                for play in page.plays:
+                    yield play
+
+    async def plays_page(
+        self,
+        radio_id: int | str | Iterable[int] | None = None,
+        *,
+        from_time: datetime | float | None = None,
+        to_time: datetime | float | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> StreamPlaysPage:
+        """One page of the plays of your streams. See :meth:`plays`, which gets all the pages.
+
+        ``limit`` is how many plays you want on the page, up to 1000 (100 by default).
+        For the next page, pass ``cursor=page.next_cursor``. The time range can be up
+        to 92 days long here. ``extra_parameters`` are additional form fields. Typed
+        fields win on collision.
+        """
+        return await self._plays_page(fields(
+            extra_parameters,
+            radio_id=radio_ids(radio_id),
+            from_time=unix_seconds("from_time", from_time),
+            to_time=unix_seconds("to_time", to_time),
+            order=order,
+            limit=limit,
+            cursor=cursor,
+        ))
+
+    async def report(
+        self,
+        from_time: datetime | float,
+        to_time: datetime | float,
+        *,
+        radio_id: int | str | Iterable[int] | None = None,
+        group_by: str | Iterable[str] | None = None,
+        timezone: str | None = None,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> list[StreamReportRow]:
+        """How often each song was played, as rows.
+
+        Args:
+            from_time: plays that started at this time or later: a datetime with
+                a time zone, or seconds since 1970.
+            to_time: plays that started before this time. The range can be up to
+                92 days long.
+            radio_id: one stream or several. All of your streams by default.
+            group_by: ``"stream,song,day"`` (default), ``"stream,song"``,
+                ``"song,day"``, or ``"song"``. A list of these words works, too.
+            timezone: the time zone for the days, for example ``"Europe/Berlin"``.
+                ``"UTC"`` by default.
+            extra_parameters: additional form fields. Typed fields win on collision.
+        """
+        data = report_fields(from_time, to_time, radio_id, group_by, timezone, extra_parameters)
+        result = await self._post("getStreamReport", data, self._read, timeout=REPORT_TIMEOUT)
+        return _coerce_model_list(
+            result.get("rows") if isinstance(result, dict) else None, StreamReportRow,
+        )
+
+    async def report_file(
+        self,
+        from_time: datetime | float,
+        to_time: datetime | float,
+        *,
+        format: Literal["csv", "xlsx"],
+        radio_id: int | str | Iterable[int] | None = None,
+        group_by: str | Iterable[str] | None = None,
+        timezone: str | None = None,
+        extra_parameters: dict[str, str] | None = None,
+    ) -> StreamReportFile:
+        """The same report as :meth:`report` as a CSV or Excel file.
+
+        .. code-block:: python
+
+            file = await audd.streams.report_file(start, end, format="xlsx")
+            Path(file.filename).write_bytes(file.content)
+        """
+        data = report_fields(from_time, to_time, radio_id, group_by, timezone, extra_parameters)
+        data["format"] = format
+
+        async def _do() -> Any:
+            return await self._http.post_for_file(
+                f"{API_BASE}/getStreamReport/", data, timeout=REPORT_TIMEOUT,
+            )
+
+        try:
+            resp = await retry_async(_do, self._read)
+        except httpx.RequestError as exc:
+            raise AudDConnectionError(str(exc), original=exc) from exc
+        if resp.json_body is not None or resp.http_status >= _HTTP_CLIENT_ERROR_FLOOR:
+            _decode_success(resp.json_body, resp.http_status, resp.request_id)
+        return parse_report_file(resp, format)
+
+    # Below this method, `list` in an annotation would mean the method, and not the type.
     async def list(self) -> list[Stream]:
         result = await self._post("getStreams", {}, self._read)
         return _coerce_model_list(result, Stream)

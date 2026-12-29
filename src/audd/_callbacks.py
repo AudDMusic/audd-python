@@ -12,7 +12,9 @@ from audd.models import (
     StreamCallbackMatch,
     StreamCallbackNotification,
     StreamCallbackSong,
+    StreamPlay,
     _coerce_int,
+    _coerce_model_list,
 )
 
 # A callback has a few nested levels. Python's own limit for JSON can be too high for a
@@ -166,6 +168,15 @@ def _parse_match(
         ) from exc
     match.raw_response = payload
     return match
+
+
+def _parse_play(raw: dict[str, Any]) -> StreamPlay:
+    """One entry of getStreamPlays: the same content as a result callback, plus its ID and start."""
+    songs = _coerce_model_list(raw.get("results"), StreamCallbackSong) or [StreamCallbackSong()]
+    known = {k: v for k, v in raw.items() if k != "results"}
+    play = StreamPlay.model_validate({**known, "song": songs[0], "alternatives": songs[1:]})
+    play.raw_response = raw
+    return play
 
 
 def _repr_body(body: dict[str, Any] | bytes | str) -> str:

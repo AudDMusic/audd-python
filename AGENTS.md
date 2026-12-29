@@ -7,7 +7,7 @@ This repository is the official Python SDK for the AudD music recognition API, p
 - `src/audd/client.py`: `AudD` (sync) and `AsyncAudD` (async), the entry points
 - `src/audd/models.py`: response models and the lenient parsing helpers
 - `src/audd/errors.py`: the `AudDError` exception hierarchy
-- `src/audd/streams.py`, `longpoll.py`, `_callbacks.py`: streams, longpoll, callback parsing
+- `src/audd/streams.py`, `longpoll.py`, `_callbacks.py`, `_history.py`: streams, longpoll, callback parsing, stored plays and airplay reports
 - `src/audd/custom_catalog.py`, `advanced.py`: custom catalog uploads, the `advanced` namespace
 - `src/audd/_http.py`, `_retry.py`, `_source.py`: transport, retry classes, source detection
 - `src/audd/_version.py`: the package version (hatch reads it)

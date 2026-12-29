@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import tempfile
 from collections.abc import AsyncIterator, Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import IO, Any, BinaryIO
 
@@ -17,6 +18,10 @@ from audd import (
     StreamCallbackMatch,
     StreamCallbackNotification,
     StreamCallbackSong,
+    StreamPlay,
+    StreamPlaysPage,
+    StreamReportFile,
+    StreamReportRow,
 )
 
 
@@ -72,3 +77,30 @@ async def with_await(audd: AsyncAudD, request: Any) -> None:
         print(match.song.title)
     async with await audd.streams.longpoll(radio_id=1) as poll:
         assert_type(poll.matches, AsyncIterator[StreamCallbackMatch])
+
+
+def stored_plays(audd: AudD) -> None:
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=7)
+    plays = audd.streams.plays([7, 8], from_time=start, to_time=end, order="desc", page_size=500)
+    assert_type(plays, Iterator[StreamPlay])
+    for play in plays:
+        a_match: StreamCallbackMatch = play  # what works with a callback works with a stored play
+        print(play.play_id, play.start_time, a_match.song.artist, play.play_length or 0)
+    page = audd.streams.plays_page(7, limit=10, extra_parameters={"some_beta_flag": "true"})
+    assert_type(page, StreamPlaysPage)
+    audd.streams.plays_page(cursor=page.next_cursor)
+    rows = audd.streams.report(start, end, group_by=["stream", "song"], timezone="Europe/Berlin")
+    assert_type(rows, list[StreamReportRow])
+    print(sum(row.plays for row in rows), [row.artist.upper() for row in rows])
+    file = audd.streams.report_file(1797724800, 1797811200, format="xlsx", radio_id=7)
+    assert_type(file, StreamReportFile)
+    Path(file.filename).write_bytes(file.content)
+
+
+async def stored_plays_async(audd: AsyncAudD) -> None:
+    async for play in audd.streams.plays(7):
+        assert_type(play, StreamPlay)
+    assert_type(await audd.streams.plays_page(7), StreamPlaysPage)
+    assert_type(await audd.streams.report(1, 2), list[StreamReportRow])
+    assert_type(await audd.streams.report_file(1, 2, format="csv"), StreamReportFile)

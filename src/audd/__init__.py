@@ -34,6 +34,10 @@ from audd.models import (
     StreamCallbackNotification,
     StreamCallbackSong,
     StreamingProvider,
+    StreamPlay,
+    StreamPlaysPage,
+    StreamReportFile,
+    StreamReportRow,
 )
 
 __all__ = [
@@ -70,6 +74,10 @@ __all__ = [
     "StreamCallbackMatch",
     "StreamCallbackNotification",
     "StreamCallbackSong",
+    "StreamPlay",
+    "StreamPlaysPage",
+    "StreamReportFile",
+    "StreamReportRow",
     "StreamingProvider",
     "__version__",
 ]

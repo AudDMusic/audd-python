@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -20,6 +20,9 @@ class HTTPResponse:
     http_status: int
     request_id: str | None  # x-request-id header, if present
     raw_text: str  # original response body text (for AudDSerializationError diagnostics)
+    content: bytes = b""  # the body of a file, see post_for_file
+    content_type: str = ""  # without parameters, in lower case
+    content_disposition: str = ""
 
 
 class HiddenToken(str):
@@ -88,6 +91,13 @@ class HTTPClient:
             kwargs["files"] = files
         r = self._client.post(url, data=full_data, **kwargs)
         return self._wrap(r)
+
+    def post_for_file(
+        self, url: str, data: dict[str, Any], *, timeout: httpx.Timeout,
+    ) -> HTTPResponse:
+        """POST a form whose response is a file, or JSON if there was an error."""
+        full_data = {**data, "api_token": self._current_token()}
+        return _wrap_file(self._client.post(url, data=full_data, timeout=timeout))
 
     def get(
         self,
@@ -178,6 +188,13 @@ class AsyncHTTPClient:
         r = await self._client.post(url, data=full_data, **kwargs)
         return _wrap_async(r)
 
+    async def post_for_file(
+        self, url: str, data: dict[str, Any], *, timeout: httpx.Timeout,
+    ) -> HTTPResponse:
+        """POST a form whose response is a file, or JSON if there was an error."""
+        full_data = {**data, "api_token": self._current_token()}
+        return _wrap_file(await self._client.post(url, data=full_data, timeout=timeout))
+
     async def get(
         self,
         url: str,
@@ -216,4 +233,19 @@ def _wrap_async(r: httpx.Response) -> HTTPResponse:
         http_status=r.status_code,
         request_id=_request_id(r.headers),
         raw_text=r.text,
+    )
+
+
+def _wrap_file(r: httpx.Response) -> HTTPResponse:
+    kind = r.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if kind in ("", "application/json", "text/html"):
+        return replace(_wrap_async(r), content_type=kind)
+    return HTTPResponse(
+        json_body=None,
+        http_status=r.status_code,
+        request_id=_request_id(r.headers),
+        raw_text="",
+        content=r.content,
+        content_type=kind,
+        content_disposition=r.headers.get("content-disposition", ""),
     )
