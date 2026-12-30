@@ -363,12 +363,24 @@ def test_error_code_numeric_string_still_maps() -> None:
 
 
 @respx.mock
-@pytest.mark.parametrize("result", [[], [{"title": "T"}], "x", 7, True])
+@pytest.mark.parametrize("result", [[], ["T"], "x", 7, True])
 def test_a_result_of_the_wrong_kind_is_no_match(result: object) -> None:
     respx.post("https://api.audd.io/").mock(
         return_value=httpx.Response(200, json={"status": "success", "result": result}),
     )
     assert AudD(api_token="t").recognize("https://example.mp3") is None
+
+
+@respx.mock
+def test_the_first_of_several_matches_in_a_custom_catalog() -> None:
+    """With `all=true`, the result is a list."""
+    matches = [{"score": 100, "timecode": "01:03", "audio_id": 51885}, {"score": 90, "audio_id": 7}]
+    respx.post("https://api.audd.io/").mock(
+        return_value=httpx.Response(200, json={"status": "success", "result": matches}),
+    )
+    result = AudD(api_token="t").recognize("https://x.mp3", extra_parameters={"all": "true"})
+    assert result is not None
+    assert (result.audio_id, result.timecode) == (51885, "01:03")
 
 
 @respx.mock

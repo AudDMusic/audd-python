@@ -225,6 +225,9 @@ def _decode_or_raise(resp: HTTPResponse) -> dict[str, Any]:
 def _decode_recognize(resp: HTTPResponse) -> RecognitionResult | None:
     body = _decode_or_raise(resp)
     result = body.get("result")
+    # A list has all the matches in a custom catalog (`all=true`): the first one counts.
+    if isinstance(result, list):
+        result = next(iter(result), None)
     # No-match responses carry result: null (or, rarely, a non-object falsy
     # value). Treat anything that isn't a dict as "no match" rather than raising.
     if not isinstance(result, dict):
@@ -377,7 +380,9 @@ class AudD(_BaseClient):
         if self._custom_catalog is None:
             from audd.custom_catalog import CustomCatalog
 
-            self._custom_catalog = CustomCatalog(self._http, self._no_retry_policy())
+            self._custom_catalog = CustomCatalog(
+                self._http, self._no_retry_policy(), self._read_policy(), self._mutating_policy(),
+            )
         return self._custom_catalog
 
     @property
@@ -579,7 +584,9 @@ class AsyncAudD(_BaseClient):
         if self._custom_catalog is None:
             from audd.custom_catalog import AsyncCustomCatalog
 
-            self._custom_catalog = AsyncCustomCatalog(self._http, self._no_retry_policy())
+            self._custom_catalog = AsyncCustomCatalog(
+                self._http, self._no_retry_policy(), self._read_policy(), self._mutating_policy(),
+            )
         return self._custom_catalog
 
     @property

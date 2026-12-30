@@ -17,13 +17,14 @@ from audd._http import HTTPResponse
 class RetryClass(enum.Enum):
     """Determines which conditions are retryable for a given endpoint.
 
-    READ        — idempotent reads (streams.list, streams.get_callback_url):
-                  retry on 408/429/5xx + any connection error.
+    READ        — idempotent reads (streams.list, streams.get_callback_url,
+                  custom_catalog.list): retry on 408/429/5xx + any connection
+                  error.
     RECOGNITION — recognize, recognize_enterprise, advanced.find_lyrics:
                   retry on pre-upload connection failures + 5xx.
                   DO NOT retry on read-timeout-after-upload (cost protection).
-    MUTATING    — streams.set_callback_url, streams.add, streams.delete, etc.:
-                  retry only on pre-upload connection failures.
+    MUTATING    — streams.set_callback_url, streams.add, streams.delete,
+                  custom_catalog.delete, etc.: retry only on pre-upload connection failures.
                   DO NOT retry 5xx (the side effect may have happened).
                   custom_catalog.add uses MUTATING with max_attempts=1: the
                   upload is sent once and never retried automatically, so the

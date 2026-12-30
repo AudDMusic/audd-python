@@ -56,8 +56,9 @@ def test_code_mapping_invalid_audio() -> None:
         assert error_for_code(c) is AudDInvalidAudioError, c
 
 
-def test_code_mapping_rate_limit_611_only() -> None:
+def test_code_mapping_rate_limit() -> None:
     assert error_for_code(611) is AudDRateLimitError
+    assert error_for_code(614) is AudDRateLimitError
 
 
 def test_code_mapping_stream_limit_610() -> None:

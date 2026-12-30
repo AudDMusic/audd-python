@@ -837,7 +837,7 @@ class Streams(_StreamsBase):
 
         ``limit`` is how many plays you want on the page, up to 1000 (100 by default).
         For the next page, pass ``cursor=page.next_cursor``. The time range can be up
-        to 92 days long here. ``extra_parameters`` are additional form fields. Typed
+        to 93 days long here. ``extra_parameters`` are additional form fields. Typed
         fields win on collision.
         """
         return self._plays_page(fields(
@@ -866,7 +866,7 @@ class Streams(_StreamsBase):
             from_time: plays that started at this time or later: a datetime with
                 a time zone, or seconds since 1970.
             to_time: plays that started before this time. The range can be up to
-                92 days long.
+                93 days long.
             radio_id: one stream or several. All of your streams by default.
             group_by: ``"stream,song,day"`` (default), ``"stream,song"``,
                 ``"song,day"``, or ``"song"``. A list of these words works, too.
@@ -1150,7 +1150,7 @@ class AsyncStreams(_StreamsBase):
 
         ``limit`` is how many plays you want on the page, up to 1000 (100 by default).
         For the next page, pass ``cursor=page.next_cursor``. The time range can be up
-        to 92 days long here. ``extra_parameters`` are additional form fields. Typed
+        to 93 days long here. ``extra_parameters`` are additional form fields. Typed
         fields win on collision.
         """
         return await self._plays_page(fields(
@@ -1179,7 +1179,7 @@ class AsyncStreams(_StreamsBase):
             from_time: plays that started at this time or later: a datetime with
                 a time zone, or seconds since 1970.
             to_time: plays that started before this time. The range can be up to
-                92 days long.
+                93 days long.
             radio_id: one stream or several. All of your streams by default.
             group_by: ``"stream,song,day"`` (default), ``"stream,song"``,
                 ``"song,day"``, or ``"song"``. A list of these words works, too.

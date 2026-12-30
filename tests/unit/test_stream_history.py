@@ -142,11 +142,11 @@ def test_plays_page_tolerates_wrong_types() -> None:
 def test_errors_of_the_api() -> None:
     Server(
         PLAYS_URL,
-        error(612, "Getting stream plays failed: from `from_time` to `to_time` can be at most 92 days."),
+        error(612, "Getting stream plays failed: from `from_time` to `to_time` can be at most 93 days."),
         error(904, "Getting stream plays failed: getStreamPlays is not available with your api_token."),
     )
     streams = AudD("t").streams
-    with pytest.raises(AudDInvalidRequestError, match="at most 92 days"):
+    with pytest.raises(AudDInvalidRequestError, match="at most 93 days"):
         streams.plays_page(from_time=1, to_time=START)
     with pytest.raises(AudDSubscriptionError):
         streams.plays_page()
@@ -308,7 +308,7 @@ def test_plays_splits_a_long_range(order: str) -> None:
         ranges.reverse()
     assert (ranges[0][0], ranges[-1][1]) == (START, end)
     assert all(a[1] == b[0] for a, b in pairwise(ranges))  # no gap, and nothing twice
-    assert all(0 < b - a <= 92 * DAY for a, b in ranges)
+    assert all(0 < b - a <= 93 * DAY for a, b in ranges)
     assert {a["order"] for a in server.asked} == {order}
 
 
@@ -390,9 +390,9 @@ def test_report_file_returns_the_file() -> None:
 @respx.mock
 def test_report_file_raises_the_errors_of_the_api() -> None:
     page = httpx.Response(200, content=b"<html>Sign in to this network</html>", headers={"Content-Type": "text/html"})
-    server = Server(REPORT_URL, error(612, "Getting the airplay report failed: from `from_time` to `to_time` can be at most 92 days."), page, success({"rows": ROWS}))
+    server = Server(REPORT_URL, error(612, "Getting the airplay report failed: from `from_time` to `to_time` can be at most 93 days."), page, success({"rows": ROWS}))
     streams = AudD("t").streams
-    with pytest.raises(AudDInvalidRequestError, match="at most 92 days"):
+    with pytest.raises(AudDInvalidRequestError, match="at most 93 days"):
         streams.report_file(1, START, format="xlsx")
     for _ in range(2):  # neither a web page nor JSON is a report file
         with pytest.raises(AudDSerializationError):
@@ -435,7 +435,7 @@ async def test_async_client() -> None:
         success({"plays": PLAYS, "next_cursor": "two"}),
         *[success({"plays": [], "next_cursor": None}) for _ in range(2)],
     )
-    report = Server(REPORT_URL, success({"rows": ROWS}), httpx.Response(200, content=b"x", headers={"Content-Type": "text/csv"}), error(612, "at most 92 days"))
+    report = Server(REPORT_URL, success({"rows": ROWS}), httpx.Response(200, content=b"x", headers={"Content-Type": "text/csv"}), error(612, "at most 93 days"))
     async with AsyncAudD("t") as audd:
         assert [p.play_id async for p in audd.streams.plays(7, from_time=START, page_size=2, to_time=START + DAY)] == [p["play_id"] for p in PLAYS]
         assert plays.asked[1] == {"cursor": "one", "limit": "2"}

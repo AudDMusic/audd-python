@@ -574,6 +574,15 @@ class Stream(_Forward):
     longpoll_category: str | None = None
 
 
+class CatalogSong(_Forward):
+    """A song in your custom catalog, from ``custom_catalog.list``."""
+
+    audio_id: int | None = None
+    """The ID that you passed to ``custom_catalog.add``."""
+    duration_ms: int | None = None
+    """How long the song is, in milliseconds."""
+
+
 class StreamCallbackSong(_Forward):
     """One candidate song in a recognition match.
 

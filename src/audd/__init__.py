@@ -22,6 +22,7 @@ from audd.errors import (
 from audd.longpoll import AsyncLongpollConsumer, LongpollConsumer
 from audd.models import (
     AppleMusicMetadata,
+    CatalogSong,
     DeezerMetadata,
     EnterpriseMatch,
     LyricsResult,
@@ -62,6 +63,7 @@ __all__ = [
     "AudDServerError",
     "AudDStreamLimitError",
     "AudDSubscriptionError",
+    "CatalogSong",
     "DeezerMetadata",
     "EnterpriseMatch",
     "LongpollConsumer",

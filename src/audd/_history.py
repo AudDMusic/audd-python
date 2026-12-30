@@ -19,7 +19,7 @@ from audd.models import StreamPlaysPage, StreamReportFile
 PLAYS_TIMEOUT = httpx.Timeout(connect=30.0, read=90.0, write=60.0, pool=30.0)
 REPORT_TIMEOUT = httpx.Timeout(connect=30.0, read=150.0, write=60.0, pool=30.0)
 
-# One request can ask for at most 92 days. The parts of a longer range are a bit
+# One request can ask for at most 93 days. The parts of a longer range are a bit
 # shorter, so a clock that is wrong by some hours doesn't matter.
 _PART = 90 * 86400
 

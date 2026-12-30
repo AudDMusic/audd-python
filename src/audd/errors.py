@@ -47,13 +47,13 @@ class AudDSubscriptionError(AudDAPIError):
 
 
 class AudDCustomCatalogAccessError(AudDSubscriptionError):
-    """904 raised specifically from custom_catalog.* — overridden message."""
+    """904 / 905 raised specifically from custom_catalog.* — overridden message."""
 
     def __init__(self, error_code: int, server_message: str, **kwargs: Any) -> None:
         self.server_message = server_message
         message = (
-            "Adding songs to your custom catalog requires enterprise access that isn't "
-            "enabled on your account.\n\n"
+            "Using a custom catalog requires enterprise access that isn't enabled on your "
+            "account.\n\n"
             "Note: the custom-catalog endpoint is for adding songs to your private "
             "fingerprint database, not for music recognition. If you intended to "
             "identify music, use recognize(...) (or recognize_enterprise(...) to "
@@ -73,7 +73,8 @@ class AudDInvalidAudioError(AudDAPIError):
 
 
 class AudDRateLimitError(AudDAPIError):
-    """611 — per-stream daily rate limit (and HTTP 429); 613 — too many test callbacks."""
+    """611 — per-stream daily rate limit (and HTTP 429); 613 — too many test callbacks;
+    614 — too many uploads to your custom catalog at the same time."""
 
 
 class AudDStreamLimitError(AudDAPIError):
@@ -135,6 +136,7 @@ _CODE_MAP: dict[int, type[AudDAPIError]] = {
     610: AudDStreamLimitError,
     611: AudDRateLimitError,
     613: AudDRateLimitError,
+    614: AudDRateLimitError,
     907: AudDNotReleasedError,
     19: AudDBlockedError,
     31337: AudDBlockedError,
