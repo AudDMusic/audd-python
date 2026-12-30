@@ -40,6 +40,16 @@ def _request_id(headers: Mapping[str, str]) -> str | None:
     return headers.get("x-request-id") or headers.get("X-Request-ID")
 
 
+def _done(r: httpx.Response) -> httpx.Response:
+    """A response that has been read, without its stream.
+
+    httpx's stream refers back to the response, and the response to the request with the
+    file. So the file would stay in memory until Python looks for reference cycles.
+    """
+    r.stream = httpx.ByteStream(b"")
+    return r
+
+
 class HTTPClient:
     def __init__(
         self,
@@ -89,7 +99,7 @@ class HTTPClient:
             kwargs["timeout"] = effective_timeout
         if files is not None:
             kwargs["files"] = files
-        r = self._client.post(url, data=full_data, **kwargs)
+        r = _done(self._client.post(url, data=full_data, **kwargs))
         return self._wrap(r)
 
     def post_for_file(
@@ -97,7 +107,7 @@ class HTTPClient:
     ) -> HTTPResponse:
         """POST a form whose response is a file, or JSON if there was an error."""
         full_data = {**data, "api_token": self._current_token()}
-        return _wrap_file(self._client.post(url, data=full_data, timeout=timeout))
+        return _wrap_file(_done(self._client.post(url, data=full_data, timeout=timeout)))
 
     def get(
         self,
@@ -119,7 +129,7 @@ class HTTPClient:
         effective_timeout = timeout if timeout is not None else self._per_request_timeout
         if effective_timeout is not None:
             kwargs["timeout"] = effective_timeout
-        r = self._client.get(url, params=full, **kwargs)
+        r = _done(self._client.get(url, params=full, **kwargs))
         return self._wrap(r)
 
     def _wrap(self, r: httpx.Response) -> HTTPResponse:
@@ -185,7 +195,7 @@ class AsyncHTTPClient:
             kwargs["timeout"] = effective_timeout
         if files is not None:
             kwargs["files"] = files
-        r = await self._client.post(url, data=full_data, **kwargs)
+        r = _done(await self._client.post(url, data=full_data, **kwargs))
         return _wrap_async(r)
 
     async def post_for_file(
@@ -193,7 +203,7 @@ class AsyncHTTPClient:
     ) -> HTTPResponse:
         """POST a form whose response is a file, or JSON if there was an error."""
         full_data = {**data, "api_token": self._current_token()}
-        return _wrap_file(await self._client.post(url, data=full_data, timeout=timeout))
+        return _wrap_file(_done(await self._client.post(url, data=full_data, timeout=timeout)))
 
     async def get(
         self,
@@ -215,7 +225,7 @@ class AsyncHTTPClient:
         effective_timeout = timeout if timeout is not None else self._per_request_timeout
         if effective_timeout is not None:
             kwargs["timeout"] = effective_timeout
-        r = await self._client.get(url, params=full, **kwargs)
+        r = _done(await self._client.get(url, params=full, **kwargs))
         return _wrap_async(r)
 
     async def aclose(self) -> None:

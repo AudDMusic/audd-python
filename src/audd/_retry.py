@@ -105,36 +105,41 @@ def _should_retry_exception(exc: BaseException, retry_class: RetryClass) -> bool
 def retry_sync(fn: Callable[[], HTTPResponse], policy: RetryPolicy) -> HTTPResponse:
     last_exc: BaseException | None = None
     last_resp: HTTPResponse | None = None
-    for attempt in range(policy.attempts):
-        try:
-            resp = fn()
-        except SourceNotRetryableError:
-            if last_resp is not None:
-                return last_resp
-            if last_exc is not None:
-                raise last_exc from None
-            raise
-        except BaseException as exc:
-            last_exc = exc
-            last_resp = None
-            if not _should_retry_exception(exc, policy.retry_class):
+    try:
+        for attempt in range(policy.attempts):
+            try:
+                resp = fn()
+            except SourceNotRetryableError:
+                if last_resp is not None:
+                    return last_resp
+                if last_exc is not None:
+                    raise last_exc from None
                 raise
-            if attempt + 1 >= policy.attempts:
-                raise
-            _sync_sleep(_backoff_delay(attempt, policy))
-            continue
+            except BaseException as exc:
+                last_exc = exc
+                last_resp = None
+                if not _should_retry_exception(exc, policy.retry_class):
+                    raise
+                if attempt + 1 >= policy.attempts:
+                    raise
+                _sync_sleep(_backoff_delay(attempt, policy))
+                continue
 
-        if not _should_retry_response(resp, policy.retry_class):
-            return resp
-        last_resp = resp
+            if not _should_retry_response(resp, policy.retry_class):
+                return resp
+            last_resp = resp
+            last_exc = None
+            if attempt + 1 >= policy.attempts:
+                return resp
+            _sync_sleep(_backoff_delay(attempt, policy))
+        if last_resp is not None:
+            return last_resp
+        assert last_exc is not None
+        raise last_exc
+    finally:
+        # The exception and the variables of this function refer to each other. Without this,
+        # the file would stay in memory until Python looks for reference cycles.
         last_exc = None
-        if attempt + 1 >= policy.attempts:
-            return resp
-        _sync_sleep(_backoff_delay(attempt, policy))
-    if last_resp is not None:
-        return last_resp
-    assert last_exc is not None
-    raise last_exc
 
 
 async def retry_async(
@@ -143,33 +148,38 @@ async def retry_async(
 ) -> HTTPResponse:
     last_exc: BaseException | None = None
     last_resp: HTTPResponse | None = None
-    for attempt in range(policy.attempts):
-        try:
-            resp = await fn()
-        except SourceNotRetryableError:
-            if last_resp is not None:
-                return last_resp
-            if last_exc is not None:
-                raise last_exc from None
-            raise
-        except BaseException as exc:
-            last_exc = exc
-            last_resp = None
-            if not _should_retry_exception(exc, policy.retry_class):
+    try:
+        for attempt in range(policy.attempts):
+            try:
+                resp = await fn()
+            except SourceNotRetryableError:
+                if last_resp is not None:
+                    return last_resp
+                if last_exc is not None:
+                    raise last_exc from None
                 raise
-            if attempt + 1 >= policy.attempts:
-                raise
-            await _async_sleep(_backoff_delay(attempt, policy))
-            continue
+            except BaseException as exc:
+                last_exc = exc
+                last_resp = None
+                if not _should_retry_exception(exc, policy.retry_class):
+                    raise
+                if attempt + 1 >= policy.attempts:
+                    raise
+                await _async_sleep(_backoff_delay(attempt, policy))
+                continue
 
-        if not _should_retry_response(resp, policy.retry_class):
-            return resp
-        last_resp = resp
+            if not _should_retry_response(resp, policy.retry_class):
+                return resp
+            last_resp = resp
+            last_exc = None
+            if attempt + 1 >= policy.attempts:
+                return resp
+            await _async_sleep(_backoff_delay(attempt, policy))
+        if last_resp is not None:
+            return last_resp
+        assert last_exc is not None
+        raise last_exc
+    finally:
+        # The exception and the variables of this function refer to each other. Without this,
+        # the file would stay in memory until Python looks for reference cycles.
         last_exc = None
-        if attempt + 1 >= policy.attempts:
-            return resp
-        await _async_sleep(_backoff_delay(attempt, policy))
-    if last_resp is not None:
-        return last_resp
-    assert last_exc is not None
-    raise last_exc
