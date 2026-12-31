@@ -504,7 +504,8 @@ class EnterpriseMatch(_Forward):
     ``None`` if the position can't be determined. ``start_offset``/``end_offset``
     are the raw, fragment-relative millisecond values behind this."""
     end_seconds: float | None = None
-    """Where this song ends in your file, in seconds. ``None`` if unknown."""
+    """Where this song ends in your file, in seconds. ``None`` if unknown, for
+    example if the match has no ``end_offset``."""
 
     def __repr__(self) -> str:
         parts: list[str] = []

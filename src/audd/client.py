@@ -256,7 +256,8 @@ def _decode_enterprise(resp: HTTPResponse) -> list[EnterpriseMatch]:
             base_ms = round(base * 1000)
             for song in chunk.songs:
                 song.start_seconds = (base_ms + (song.start_offset or 0)) / 1000
-                song.end_seconds = (base_ms + (song.end_offset or 0)) / 1000
+                if song.end_offset:  # without it, the end is unknown
+                    song.end_seconds = (base_ms + song.end_offset) / 1000
         out.extend(chunk.songs)
     return out
 

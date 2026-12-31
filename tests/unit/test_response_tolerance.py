@@ -397,6 +397,20 @@ def test_positions_are_exact_to_the_millisecond() -> None:
 
 
 @respx.mock
+@pytest.mark.parametrize("song", [{}, {"end_offset": 0}, {"end_offset": None}])
+def test_without_an_end_offset_the_end_is_unknown(song: dict[str, object]) -> None:
+    """A match from a custom catalog can come without one. An end of 0 would be before the start."""
+    respx.post("https://enterprise.audd.io/").mock(
+        return_value=httpx.Response(200, json={
+            "status": "success",
+            "result": [{"offset": "00:24", "songs": [{"audio_id": 7, "start_offset": 1, **song}]}],
+        }),
+    )
+    [match] = AudD(api_token="t").recognize_enterprise("https://example.mp3", limit=1)
+    assert (match.audio_id, match.start_seconds, match.end_seconds) == (7, 24.001, None)
+
+
+@respx.mock
 @pytest.mark.parametrize("offset", ["nan", "inf", "1e999", "00:1e999", 10**400])
 def test_an_offset_that_is_no_time_leaves_the_positions_empty(offset: object) -> None:
     respx.post("https://enterprise.audd.io/").mock(
