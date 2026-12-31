@@ -104,7 +104,7 @@ if result:
 
 Valid `return_metadata` values: `apple_music`, `spotify`, `deezer`, `musicbrainz`. An attribute is `None` when you didn't request it, or when there's no data from that provider for the song.
 
-`EnterpriseMatch` (returned by `recognize_enterprise`) carries the same core tags plus `score`, `isrc`, `upc`, `audio_id` for custom-catalog matches, and — the fields you need for a long file — **`start_seconds` and `end_seconds`**: where this song plays in your file, in seconds (e.g. `64.2` to `71.8`). Feed them straight to a player or `ffmpeg`. They're computed for you while parsing the chunked enterprise response, and `recognize_enterprise` requests accurate offsets by default so they're precise to the sub-second. (`start_offset`/`end_offset` are the raw millisecond positions *within* AudD's internal 12-second scan fragment that these are derived from; you rarely need them directly.) Access to `isrc`, `upc`, and `score` requires a Startup plan or higher — [contact us](mailto:api@audd.io) for enterprise features.
+`EnterpriseMatch` (returned by `recognize_enterprise`) carries the same core tags plus `score`, `isrc`, `upc`, `audio_id` for custom-catalog matches, and — the fields you need for a long file — **`start_seconds` and `end_seconds`**: where this song plays in your file, in seconds (e.g. `64.2` to `71.8`). Feed them straight to a player or `ffmpeg`. They're computed for you while parsing the chunked enterprise response, and `recognize_enterprise` requests accurate offsets by default so they're precise to the sub-second. If the response doesn't say where the song ends, `end_seconds` is `None`. (`start_offset`/`end_offset` are the raw millisecond positions *within* AudD's internal 12-second scan fragment that these are derived from; you rarely need them directly.) Access to `isrc`, `upc`, and `score` requires a Startup plan or higher — [contact us](mailto:api@audd.io) for enterprise features.
 
 For ad-hoc inspection during development, `result.pretty_print()` dumps the full state — typed fields plus everything in `model_extra` — as indented JSON.
 
@@ -135,7 +135,7 @@ result = audd.recognize(
 )
 ```
 
-The same `extra_parameters` kwarg is on `recognize_enterprise`, `streams.set_callback_url`, and `streams.add`. Typed kwargs win on collision: if `extra_parameters={"return": "spotify"}` and `return_metadata="apple_music"` are both set, the request sends `return=apple_music`.
+The same `extra_parameters` kwarg is on `recognize_enterprise`, `streams.set_callback_url`, `streams.add`, and the methods for [past plays and airplay reports](#past-plays-and-airplay-reports). Typed kwargs win on collision: if `extra_parameters={"return": "spotify"}` and `return_metadata="apple_music"` are both set, the request sends `return=apple_music`.
 
 ## Async
 
@@ -168,10 +168,10 @@ AudDError
     ├── AudDQuotaError            # 902
     ├── AudDSubscriptionError     # 904 / 905
     │   └── AudDCustomCatalogAccessError  # 904 / 905 from custom_catalog
-    ├── AudDInvalidRequestError   # 50 / 51 / 600 / 601 / 602 / 700–702 / 906
+    ├── AudDInvalidRequestError   # 50 / 51 / 600 / 601 / 602 / 612 / 700–702 / 906
     ├── AudDInvalidAudioError     # 300 / 400 / 500
     ├── AudDStreamLimitError      # 610
-    ├── AudDRateLimitError        # 611
+    ├── AudDRateLimitError        # 611 / 613 / 614
     ├── AudDNotReleasedError      # 907
     ├── AudDBlockedError          # 19 / 31337
     ├── AudDNeedsUpdateError      # 20
@@ -211,20 +211,20 @@ audd = AudD(
 )
 ```
 
-**Timeouts.** The default `httpx` timeouts are 30s connect / 60s read for standard endpoints, 30s connect / 1 hour read for the enterprise endpoint (which can legitimately process multi-hour files), and the poll's `timeout` plus 10s read for longpoll. Override per call with `timeout=` (seconds) on `recognize` and `recognize_enterprise`.
+**Timeouts.** The default `httpx` timeouts are 30s connect / 60s read for standard endpoints (90s for [past plays](#past-plays-and-airplay-reports) and the [custom catalog](#custom-catalog-advanced), 150s for airplay reports), 30s connect / 1 hour read for the enterprise endpoint (which can legitimately process multi-hour files), and the poll's `timeout` plus 10s read for longpoll. Override per call with `timeout=` (seconds) on `recognize` and `recognize_enterprise`.
 
 **Retries.** Calls are classified by cost and retried accordingly:
 
 | Class | Endpoints | Retried on |
 |---|---|---|
 | `RECOGNITION` | `recognize`, `recognize_enterprise`, `advanced.*` | connection errors **before** the upload completes, and 5xx responses |
-| `READ` | `streams.list`, `streams.get_callback_url`, longpoll | any network error, plus 408, 429, and 5xx |
-| `MUTATING` | `streams.set_callback_url`, `streams.add`, `streams.delete` | connection errors **before** the upload completes — never 5xx (the change may already have been applied) |
+| `READ` | `streams.list`, `streams.get_callback_url`, past plays, airplay reports, `custom_catalog.list`, longpoll | any network error, plus 408, 429, and 5xx |
+| `MUTATING` | `streams.set_callback_url`, `streams.add`, `streams.delete`, `custom_catalog.delete` | connection errors **before** the upload completes — never 5xx (the change may already have been applied) |
 | — | `custom_catalog.add` | never retried automatically — check the error before sending it again |
 
 A 5xx response arrives after the upload, so each retry of a recognition sends the audio again: with `max_retries=1`, every call is sent once. A timeout or a dropped connection after the upload isn't retried, because the server may already have the audio.
 
-**Custom HTTP client.** Inject your own `httpx.Client` (sync) or `httpx.AsyncClient` (async) to add proxies, mTLS, custom transports, or shared connection pools. The SDK adds its `User-Agent` if you don't set one. Standard endpoints use your client's own timeouts, so set `timeout=` on it (httpx defaults to 5s); the enterprise endpoint and longpoll always get the timeouts above.
+**Custom HTTP client.** Inject your own `httpx.Client` (sync) or `httpx.AsyncClient` (async) to add proxies, mTLS, custom transports, or shared connection pools. The SDK adds its `User-Agent` if you don't set one. Standard endpoints use your client's own timeouts, so set `timeout=` on it (httpx defaults to 5s); the enterprise endpoint, longpoll, past plays, airplay reports, and the custom catalog always get the timeouts above.
 
 **Inspection.** Pass an `on_event=` callable to receive a frozen `AudDEvent` for every `recognize` / `recognize_enterprise` request, response, and exception — useful for metrics, tracing, or dropping a `request_id` into your logs. Events never carry the api_token or request bytes; exceptions raised from the hook are swallowed so observability can't break the request path.
 
@@ -232,7 +232,7 @@ A 5xx response arrives after the upload, so each retry of a recognition sends th
 
 ## Streams
 
-Real-time recognition off radio streams, broadcast feeds, and any other long-running URL. Configure once, then either receive callbacks on your server or poll for events.
+Real-time recognition off radio streams, broadcast feeds, and any other long-running URL. Configure once, then receive callbacks on your server, poll for events, or [read the plays later](#past-plays-and-airplay-reports).
 
 ```python
 audd.streams.set_callback_url("https://your.server/audd-callback")
@@ -389,6 +389,42 @@ with LongpollConsumer(category="abc123def") as consumer:
 
 `AsyncLongpollConsumer` is the async equivalent.
 
+### Past plays and airplay reports
+
+AudD stores the plays of your streams for 13 months, so you can also read them later, without a server of your own. `streams.plays()` goes through all the plays in a time range:
+
+```python
+from datetime import datetime, timedelta, timezone
+
+start = datetime(2026, 12, 20, tzinfo=timezone.utc)
+end = start + timedelta(days=7)
+
+for play in audd.streams.plays(42, from_time=start, to_time=end):
+    print(play.timestamp, play.song.artist, "—", play.song.title)
+```
+
+A play has everything that a match from a callback has, and also a `play_id` and a `start_time`. Leave out the `radio_id` to get the plays of all your streams, or pass a list of IDs. Without times, you get the last 24 hours. `plays_page()` returns a single page with a `next_cursor`, for example for a web page with a "Next" button.
+
+`streams.report()` counts the plays of each song:
+
+```python
+for row in audd.streams.report(start, end, group_by="song"):
+    print(row.plays, row.artist, "—", row.title)
+```
+
+Without `group_by`, there's a row for each stream, song and day. The days are in UTC, or in the time zone that you set as `timezone`, for example `Europe/Berlin`. If you set one, let the report begin and end at midnight there, too: otherwise, the first and the last day aren't complete.
+
+`report_file()` gets the report as a CSV or Excel file:
+
+```python
+from pathlib import Path
+
+file = audd.streams.report_file(start, end, format="xlsx")
+Path(file.filename).write_bytes(file.content)
+```
+
+A report can cover up to 93 days, and `plays()` any number of days. The first stored plays are from December 19, 2026, and plays are stored only while your account has a callback URL (`https://audd.tech/empty/` is enough). With `AsyncAudD`, use `async for` with `plays()`, and `await` the other methods. The [docs](https://docs.audd.io/streams#past-plays-and-airplay-reports) have all the fields.
+
 ## Custom catalog (advanced)
 
 > **The custom-catalog endpoint is NOT how you submit audio for music recognition.**
@@ -397,7 +433,14 @@ with LongpollConsumer(category="abc123def") as consumer:
 
 ```python
 audd.custom_catalog.add(audio_id=42, source="https://my.song.mp3")
+
+for song in audd.custom_catalog.list():
+    print(song.audio_id, song.duration_ms)
+
+audd.custom_catalog.delete(audio_id=42)
 ```
+
+The formats and the limits are in the [documentation](https://docs.audd.io/upload_audio_endpoint).
 
 `add()` is sent once and never retried automatically: check the error before sending it again (an upload to an `audio_id` that already holds a song replaces it).
 
