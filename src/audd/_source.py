@@ -42,6 +42,12 @@ def _looks_like_url(s: str) -> bool:
     return s.startswith("http://") or s.startswith("https://")
 
 
+def _sendable(name: str) -> str:
+    """On Linux, a file's name can be any bytes. The ones that aren't UTF-8 can't be
+    sent, so they become question marks."""
+    return name.encode("utf-8", "replace").decode("utf-8")
+
+
 def _upload_filename(fl: Any) -> str:
     """Filename for a file-like's multipart part: the base name only, so local
     directory names never leave the machine."""
@@ -49,7 +55,7 @@ def _upload_filename(fl: Any) -> str:
     if isinstance(name, (str, bytes, os.PathLike)):
         base = os.path.basename(os.fsdecode(name))
         if base:
-            return base
+            return _sendable(base)
     return "upload.bin"
 
 
@@ -87,9 +93,11 @@ def prepare_source(source: Any) -> Callable[[], PreparedRequest]:
                 f"and is not an existing file path. Pass a URL, a Path, a file-like, or bytes."
             )
 
+        filename = _sendable(path.name)
+
         def _do_path() -> PreparedRequest:
             handle = path.open("rb")
-            return ({}, {"file": (path.name, handle, "application/octet-stream")}, handle.close)
+            return ({}, {"file": (filename, handle, "application/octet-stream")}, handle.close)
         return _do_path
 
     # Raw bytes: each attempt sends a copy.

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import os
+import sys
 from typing import Any
 
 import httpx
@@ -89,6 +91,28 @@ def test_recognize_upload_filename_has_no_directory(tmp_path: Any) -> None:
         AudD(api_token="t").recognize(fh)
     assert b'filename="clip.mp3"' in seen[0]
     assert str(tmp_path).encode() not in seen[0]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="elsewhere, a file's name is always valid text")
+@pytest.mark.parametrize("kind", ["path", "text", "handle"])
+@respx.mock
+def test_a_name_that_isnt_utf8_is_sent_with_a_question_mark(tmp_path: Any, kind: str) -> None:
+    """For example "Björk" from an old disk, in Latin-1."""
+    seen: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.read())
+        return httpx.Response(200, json={"status": "success", "result": None})
+
+    respx.post("https://api.audd.io/").mock(side_effect=handler)
+    path = tmp_path / os.fsdecode(b"Bj\xf6rk.mp3")
+    path.write_bytes(b"\x00" * 8)
+    if kind == "handle":
+        with path.open("rb") as fh:
+            AudD(api_token="t").recognize(fh)
+    else:
+        AudD(api_token="t").recognize(path if kind == "path" else str(path))
+    assert b'filename="Bj?rk.mp3"' in seen[0]
 
 
 class _Unseekable(io.RawIOBase):
